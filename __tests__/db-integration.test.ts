@@ -62,6 +62,20 @@ describe("database integration", () => {
       ["et", ["und", "auch"], 1],
     ]);
 
+    // Sammel-Export (ALE-88) gegen die echte DB: Include, Filter und Reihenfolge
+    const { POST: createLesson2 } = await import("@/app/api/textbooks/[id]/lessons/route");
+    const empty = await (await createLesson2(jsonReq("/x", "POST", { name: "Lektion 2" }), params({ id: tb.id }))).json();
+    const { GET: bulkExport } = await import("@/app/api/export/csv/route");
+    const exported = await (await bulkExport(makeReq(`/api/export/csv?lesson=${empty.id}&lesson=${lesson.id}`))).text();
+    expect(exported.replace(/^\uFEFF/, "").split("\r\n").filter(Boolean).map((l) => l.split(";").slice(0, 3).join(";"))).toEqual([
+      "buch;lektion;begriff",
+      "Buch;Lektion 1;servus",
+      "Buch;Lektion 1;et",
+    ]);
+    expect((await bulkExport(makeReq("/api/export/csv?lesson=missing"))).status).toBe(404);
+    const { DELETE: removeLesson } = await import("@/app/api/lessons/[id]/route");
+    expect((await removeLesson(makeReq("/x"), params({ id: empty.id }))).status).toBe(204);
+
     const { GET: practice } = await import("@/app/api/practice/route");
     const { cards } = await (await practice(makeReq("/api/practice?language=latein"))).json();
     expect(cards).toHaveLength(2);

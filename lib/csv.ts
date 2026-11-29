@@ -128,22 +128,36 @@ function quote(value: string): string {
   return /[";\r\n]/.test(value) || value !== value.trim() ? `"${value.replace(/"/g, '""')}"` : value;
 }
 
+function rowValues(v: VocabDraft): string[] {
+  const values: Record<Column, string> = {
+    begriff: v.term,
+    bedeutungen: v.meanings.join(", "),
+    wortart: WORD_TYPE_EXPORT[v.wordType],
+    stammformen: v.stemForms ?? "",
+    genitiv: v.genitive ?? "",
+    genus: v.genus ?? "",
+    unregelmaessig: v.irregular ? "ja" : "",
+    simple_past: v.simplePast ?? "",
+    past_participle: v.pastParticiple ?? "",
+    beispiel: v.example ?? "",
+  };
+  return CSV_COLUMNS.map((c) => values[c]);
+}
+
+function toCsv(lines: string[][]): string {
+  return "\uFEFF" + lines.map((l) => l.map(quote).join(";")).join("\r\n") + "\r\n";
+}
+
 export function exportCsv(vocabs: VocabDraft[]): string {
-  const lines = [CSV_COLUMNS.join(";")];
-  for (const v of vocabs) {
-    const values: Record<Column, string> = {
-      begriff: v.term,
-      bedeutungen: v.meanings.join(", "),
-      wortart: WORD_TYPE_EXPORT[v.wordType],
-      stammformen: v.stemForms ?? "",
-      genitiv: v.genitive ?? "",
-      genus: v.genus ?? "",
-      unregelmaessig: v.irregular ? "ja" : "",
-      simple_past: v.simplePast ?? "",
-      past_participle: v.pastParticiple ?? "",
-      beispiel: v.example ?? "",
-    };
-    lines.push(CSV_COLUMNS.map((c) => quote(values[c])).join(";"));
-  }
-  return "﻿" + lines.join("\r\n") + "\r\n";
+  return toCsv([[...CSV_COLUMNS], ...vocabs.map(rowValues)]);
+}
+
+/** Sammel-Export (ALE-88): vorne Buch und Lektion, dann das bekannte Format. Der Import ignoriert die Zusatzspalten. */
+export const BULK_CSV_COLUMNS = ["buch", "lektion", ...CSV_COLUMNS] as const;
+
+/** Höchstzahl markierter Lektionen pro Sammel-Export (hält die URL kurz). */
+export const MAX_BULK_LESSONS = 200;
+
+export function exportBulkCsv(rows: { book: string; lesson: string; vocab: VocabDraft }[]): string {
+  return toCsv([[...BULK_CSV_COLUMNS], ...rows.map((r) => [r.book, r.lesson, ...rowValues(r.vocab)])]);
 }
