@@ -4,12 +4,13 @@
 import { createRequire } from "node:module";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const require = createRequire(createRequire(import.meta.url).resolve("next/package.json"));
 const sharp = require("sharp");
 
 const BLUE = "#2a78d6";
-const out = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "public", "icons");
+const out = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public", "icons");
 
 /** Motiv: zwei Karteikarten mit Haken. `scale` verkleinert es um die Mitte (Safe-Zone für maskable). */
 function svg({ rounded, scale = 1 }) {

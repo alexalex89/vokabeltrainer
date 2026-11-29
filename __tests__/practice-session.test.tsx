@@ -127,7 +127,8 @@ describe("PracticeSession", () => {
       await screen.findByTestId("prompt");
       const meaning = screen.getByLabelText("Bedeutung (Deutsch)");
       const genitive = screen.getByLabelText("Genitiv");
-      expect(meaning).toHaveFocus();
+      // Fokus setzt ein passiver Effekt nach dem Render
+      await waitFor(() => expect(meaning).toHaveFocus());
       expect(meaning).toHaveAttribute("enterkeyhint", "next");
 
       fireEvent.change(meaning, { target: { value: "Sklave" } });
@@ -136,7 +137,8 @@ describe("PracticeSession", () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
 
       fireEvent.change(genitive, { target: { value: "servi" } });
-      expect(genitive).toHaveAttribute("enterkeyhint", "next");
+      // "go" auch ohne Genus: die Taste muss ein Enter schicken, damit der Hinweis erscheint
+      expect(genitive).toHaveAttribute("enterkeyhint", "go");
       pressEnter(genitive);
       expect(await screen.findByText("Bitte Genus wählen")).toBeInTheDocument();
       expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -172,7 +174,8 @@ describe("PracticeSession", () => {
 
       expect(genitive).toHaveFocus();
       expect(screen.getByText("Weiter")).not.toHaveFocus();
-      expect(genitive).toHaveAttribute("enterkeyhint", "next");
+      expect(genitive).toHaveAttribute("enterkeyhint", "go");
+      expect(meaning).toHaveAttribute("enterkeyhint", "go");
       expect(genitive).toHaveAttribute("aria-readonly", "true");
       expect(genitive).not.toHaveAttribute("readonly");
       fireEvent.change(genitive, { target: { value: "anders" } });
@@ -181,7 +184,7 @@ describe("PracticeSession", () => {
       pressEnter(genitive);
       expect(await screen.findByTestId("prompt")).toHaveTextContent("et");
       const next = screen.getByLabelText("Bedeutung (Deutsch)");
-      expect(next).toHaveFocus();
+      await waitFor(() => expect(next).toHaveFocus());
       expect(next).toHaveValue("");
       expect(next).toHaveAttribute("enterkeyhint", "go");
     });
@@ -194,7 +197,8 @@ describe("PracticeSession", () => {
       await screen.findByTestId("prompt");
       (document.activeElement as HTMLElement).blur();
       fireEvent.click(screen.getByText("Prüfen"));
-      expect(await screen.findByText("Weiter")).toHaveFocus();
+      const weiter = await screen.findByText("Weiter");
+      await waitFor(() => expect(weiter).toHaveFocus());
     });
 
     it("does not take the focus away from the field when tapping Prüfen or Weiter", async () => {

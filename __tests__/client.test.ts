@@ -33,6 +33,13 @@ describe("api()", () => {
     expect(err.message).toBe("Deine Anmeldung ist abgelaufen.");
   });
 
+  it.each([401, 403])("treats a %i from the proxy as an expired login", async (status) => {
+    fetchMock.mockResolvedValue(new Response("<html>Login</html>", { status }));
+    const err = await failure(api("/api/x"));
+    expect(err).toBeInstanceOf(ReloadableError);
+    expect(err.kind).toBe("session");
+  });
+
   it("reports a missing connection when fetch itself fails", async () => {
     fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
     const err = await failure(api("/api/x"));

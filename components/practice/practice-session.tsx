@@ -126,8 +126,10 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
   const fieldResult = (name: FieldName) => result?.fields.find((f) => f.name === name);
   const textFields: FieldName[] = card.fields.filter((n) => n !== "genus");
   const nextTextField = (name: FieldName) => textFields[textFields.indexOf(name) + 1];
-  // Vor dem Prüfen: Enter springt ins nächste Textfeld bzw. verlangt das Genus; im letzten Feld prüft es.
-  const enterKeyHint = (name: FieldName) => (result || nextTextField(name) || genusPending ? "next" : "go");
+  // Vor dem Prüfen springt Enter ins nächste Textfeld ("next"), sonst prüft es bzw. geht weiter ("go").
+  // "next" nur dort, wo es ein nächstes Textfeld gibt: Chrome auf Android schickt bei "next" kein Enter,
+  // sondern springt selbst ins nächste Feld – nach dem Prüfen oder vor der Genus-Auswahl täte die Taste sonst nichts.
+  const enterKeyHint = (name: FieldName) => (!result && nextTextField(name) ? "next" : "go");
 
   function onEnter(e: React.KeyboardEvent<HTMLInputElement>, name: FieldName) {
     if (e.key !== "Enter" || e.nativeEvent.isComposing || result) return;

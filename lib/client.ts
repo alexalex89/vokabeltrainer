@@ -22,7 +22,10 @@ export async function api<T>(url: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new ReloadableError("offline", "Keine Verbindung zum Server. Bitte prüfe die Internetverbindung.");
   }
-  if (res.type === "opaqueredirect") throw new ReloadableError("session", "Deine Anmeldung ist abgelaufen.");
+  // Eigene API-Routen antworten nie mit 401/403. Ein Proxy kann bei fetch statt umzuleiten auch so antworten.
+  if (res.type === "opaqueredirect" || res.status === 401 || res.status === 403) {
+    throw new ReloadableError("session", "Deine Anmeldung ist abgelaufen.");
+  }
   if (!res.ok) {
     let message = `Fehler ${res.status}`;
     try {
