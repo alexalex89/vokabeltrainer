@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseCsv, importCsv, exportCsv, exportBulkCsv, CSV_COLUMNS, BULK_CSV_COLUMNS, MAX_BULK_LESSONS } from "@/lib/csv";
+import { parseCsv, importCsv, exportCsv, exportBulkCsv, CSV_COLUMNS, BULK_CSV_COLUMNS } from "@/lib/csv";
 import { parseVocabDraft, splitMeanings } from "@/lib/vocab-input";
 import { toEditable, toPayload } from "@/components/admin/vocab-fields";
 import type { VocabDraft } from "@/lib/types";
@@ -203,9 +203,5 @@ describe("exportBulkCsv (ALE-88)", () => {
 
   it("only exports the header without rows", () => {
     expect(exportBulkCsv([])).toBe("\uFEFFbuch;lektion;" + CSV_COLUMNS.join(";") + "\r\n");
-  });
-
-  it("has a sane limit for selected lessons", () => {
-    expect(MAX_BULK_LESSONS).toBe(200);
   });
 });

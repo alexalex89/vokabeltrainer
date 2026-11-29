@@ -7,8 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api, jsonInit } from "@/lib/client";
-import { MAX_BULK_LESSONS } from "@/lib/csv";
-import { LANGUAGES, LANGUAGE_LABELS, type Language } from "@/lib/types";
+import { LANGUAGES, LANGUAGE_LABELS, MAX_BULK_LESSONS, type Language } from "@/lib/types";
 
 interface Lesson {
   id: string;
@@ -45,9 +44,10 @@ export function AdminHome() {
       .catch((e: Error) => setError(e.message));
   }, []);
 
+  useEffect(load, [load]);
+
   const select = (ids: string[], on: boolean) =>
     setSelected((sel) => (on ? [...sel, ...ids.filter((id) => !sel.includes(id))] : sel.filter((id) => !ids.includes(id))));
-  useEffect(load, [load]);
 
   async function run(action: () => Promise<unknown>) {
     setError(null);

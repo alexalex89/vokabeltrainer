@@ -155,9 +155,6 @@ export function exportCsv(vocabs: VocabDraft[]): string {
 /** Sammel-Export (ALE-88): vorne Buch und Lektion, dann das bekannte Format. Der Import ignoriert die Zusatzspalten. */
 export const BULK_CSV_COLUMNS = ["buch", "lektion", ...CSV_COLUMNS] as const;
 
-/** Höchstzahl markierter Lektionen pro Sammel-Export (hält die URL kurz). */
-export const MAX_BULK_LESSONS = 200;
-
 export function exportBulkCsv(rows: { book: string; lesson: string; vocab: VocabDraft }[]): string {
   return toCsv([[...BULK_CSV_COLUMNS], ...rows.map((r) => [r.book, r.lesson, ...rowValues(r.vocab)])]);
 }

@@ -64,3 +64,6 @@ export interface VocabDraft {
 }
 
 export const LEITNER_BOXES = 5;
+
+/** Höchstzahl markierter Lektionen pro Sammel-Export (ALE-88, hält die URL kurz). */
+export const MAX_BULK_LESSONS = 200;

@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { badRequest, notFound, serverError } from "@/lib/api";
-import { exportBulkCsv, MAX_BULK_LESSONS } from "@/lib/csv";
+import { exportBulkCsv } from "@/lib/csv";
+import { MAX_BULK_LESSONS } from "@/lib/types";
 import { toDraft } from "@/lib/vocab-input";
 import { NextRequest, NextResponse } from "next/server";
 
