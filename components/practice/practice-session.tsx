@@ -196,7 +196,7 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
           <div className="h-full rounded-full bg-(--lang) transition-[width]" style={{ width: `${((index + (result ? 1 : 0)) / cards.length) * 100}%` }} />
         </div>
 
-        <Card className={cn(bunt && result?.correct && "border-2 border-success", animate && result?.correct && "animate-glow")}>
+        <Card className={cn("bunt:border-2", bunt && result?.correct && "border-success", animate && result?.correct && "animate-glow")}>
           <CardContent className="space-y-4 py-4 sm:space-y-5 sm:py-6">
             <div className="bunt:border-l-4 bunt:border-(--lang) bunt:pl-3">
               <div className="text-xs text-muted-foreground">

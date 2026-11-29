@@ -62,7 +62,7 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
             role="tab"
             data-language={l}
             // Bunt: jede Sprache in ihrer Akzentfarbe, die gewählte gefüllt
-            className="h-11 md:h-9 bunt:border-2 bunt:border-(--lang) bunt:text-(color:--lang) bunt:aria-selected:bg-(--lang) bunt:aria-selected:text-white"
+            className="h-11 md:h-9 bunt:border-2 bunt:border-(--lang) bunt:text-(color:--lang) bunt:aria-selected:bg-(--lang) bunt:aria-selected:text-white bunt:aria-[selected=false]:hover:text-(color:--lang)"
             aria-selected={language === l}
             variant={language === l ? "default" : "outline"}
             onClick={() => setLanguage(l)}

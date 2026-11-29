@@ -20,10 +20,11 @@ export function parseSound(value: string | undefined): boolean {
   return value !== "off";
 }
 
-const ONE_YEAR = 60 * 60 * 24 * 365;
+export const COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 
+/** Nur Notlösung, wenn /api/design nicht erreichbar ist: Safari hält per Skript gesetzte Cookies höchstens 7 Tage. */
 export function cookieString(name: string, value: string, secure: boolean): string {
-  return `${name}=${value}; path=/; max-age=${ONE_YEAR}; samesite=lax${secure ? "; secure" : ""}`;
+  return `${name}=${value}; path=/; max-age=${COOKIE_MAX_AGE}; samesite=lax${secure ? "; secure" : ""}`;
 }
 
 /** Kurze Zusprüche nach einer richtigen Antwort, nur im Design „Bunt“. */

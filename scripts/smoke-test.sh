@@ -20,6 +20,9 @@ for i in $(seq 1 60); do
     colourful=$(curl -fsS -b 'vt_design=bunt' http://127.0.0.1:3999/)
     case "$colourful" in *'data-design="bunt"'*) ;; *) echo "design cookie not applied on the server"; exit 1 ;; esac
     case "$colourful" in *'content="#f5f3ff"'*) ;; *) echo "colourful theme-color missing"; exit 1 ;; esac
+    # Wahl wird vom Server als Cookie gesetzt (Safari kürzt Skript-Cookies), auch ohne Admin-Rolle
+    saved=$(curl -fsS -o /dev/null -D - -X PUT -H 'Content-Type: application/json' -H 'Remote-Role: Vokabeln' -d '{"design":"bunt"}' http://127.0.0.1:3999/api/design)
+    case "$saved" in *'vt_design=bunt'*) ;; *) echo "design not stored as cookie"; exit 1 ;; esac
     echo "design: ok"
     overview=$(curl -fsS 'http://127.0.0.1:3999/api/overview?language=latein')
     echo "overview: $overview"

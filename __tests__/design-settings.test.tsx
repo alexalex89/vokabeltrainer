@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 
 const refresh = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
@@ -23,15 +23,22 @@ function setup(initialDesign: Design = "klassisch", initialSound = true) {
   );
 }
 
+const fetchMock = vi.fn();
+const sent = () => fetchMock.mock.calls.map(([url, init]) => [url, init.method, JSON.parse(init.body)]);
+
 describe("DesignSettings", () => {
+  afterEach(() => vi.unstubAllGlobals());
   beforeEach(() => {
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
     refresh.mockReset();
     clearCookies();
     document.documentElement.dataset.design = "klassisch";
     document.head.innerHTML = '<meta name="theme-color" content="#ffffff">';
   });
 
-  it("switches to Bunt, stores the choice and updates page and status bar at once", () => {
+  it("switches to Bunt, stores the choice on the server and updates page and status bar at once", async () => {
     setup();
     expect(screen.getByRole("radio", { name: "Klassisch" })).toHaveAttribute("aria-checked", "true");
     expect(screen.queryByRole("button", { name: /Ton/ })).not.toBeInTheDocument();
@@ -39,16 +46,18 @@ describe("DesignSettings", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Bunt" }));
 
     expect(screen.getByRole("radio", { name: "Bunt" })).toHaveAttribute("aria-checked", "true");
-    expect(document.cookie).toContain("vt_design=bunt");
     expect(document.documentElement.dataset.design).toBe("bunt");
     expect(document.querySelector('meta[name="theme-color"]')).toHaveAttribute("content", "#f5f3ff");
-    expect(refresh).toHaveBeenCalledTimes(1);
+    // gespeichert per Set-Cookie vom Server (Safari kürzt Skript-Cookies auf 7 Tage), danach Server-Stand nachziehen
+    expect(sent()).toEqual([["/api/design", "PUT", { design: "bunt" }]]);
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(document.cookie).not.toContain("vt_design");
   });
 
   it("switches back to Klassisch", () => {
     setup("bunt");
     fireEvent.click(screen.getByRole("radio", { name: "Klassisch" }));
-    expect(document.cookie).toContain("vt_design=klassisch");
+    expect(sent()).toEqual([["/api/design", "PUT", { design: "klassisch" }]]);
     expect(document.documentElement.dataset.design).toBe("klassisch");
     expect(document.querySelector('meta[name="theme-color"]')).toHaveAttribute("content", "#ffffff");
   });
@@ -59,9 +68,19 @@ describe("DesignSettings", () => {
     expect(toggle).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-pressed", "false");
-    expect(document.cookie).toContain("vt_sound=off");
     fireEvent.click(toggle);
-    expect(document.cookie).toContain("vt_sound=on");
+    expect(sent()).toEqual([
+      ["/api/design", "PUT", { sound: false }],
+      ["/api/design", "PUT", { sound: true }],
+    ]);
+  });
+
+  it("keeps the choice as a script cookie when the server cannot store it", async () => {
+    fetchMock.mockRejectedValue(new TypeError("offline"));
+    setup();
+    fireEvent.click(screen.getByRole("radio", { name: "Bunt" }));
+    await waitFor(() => expect(document.cookie).toContain("vt_design=bunt"));
+    expect(document.documentElement.dataset.design).toBe("bunt");
   });
 
   it("shows the stored sound choice", () => {

@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { api, jsonInit } from "@/lib/client";
 import { DESIGN_COOKIE, SOUND_COOKIE, THEME_COLORS, cookieString, type Design } from "@/lib/design";
 
 interface DesignState {
@@ -14,9 +15,17 @@ interface DesignState {
 // Ohne Provider (z. B. in Komponententests): klassisches Design, Setter tun nichts
 const DesignContext = createContext<DesignState>({ design: "klassisch", sound: true, setDesign: () => {}, setSound: () => {} });
 
-const writeCookie = (name: string, value: string) => {
-  document.cookie = cookieString(name, value, location.protocol === "https:");
-};
+/**
+ * Speichert über /api/design, damit der Server das Cookie setzt (Safari/iOS kürzt Skript-Cookies auf 7 Tage).
+ * Scheitert das (z. B. Anmeldung abgelaufen), bleibt die Wahl wenigstens als Skript-Cookie erhalten.
+ */
+async function save(change: { design: Design } | { sound: boolean }, cookieName: string, cookieValue: string) {
+  try {
+    await api("/api/design", jsonInit("PUT", change));
+  } catch {
+    document.cookie = cookieString(cookieName, cookieValue, location.protocol === "https:");
+  }
+}
 
 /**
  * Hält Design und Ton-Wahl (ALE-89). Startwerte kommen aus dem Cookie über das Root-Layout.
@@ -29,20 +38,19 @@ export function DesignProvider({ initialDesign, initialSound, children }: { init
 
   const setDesign = useCallback(
     (next: Design) => {
-      writeCookie(DESIGN_COOKIE, next);
       // sofort umschalten, ohne auf den Server zu warten
       document.documentElement.dataset.design = next;
       document.querySelector('meta[name="theme-color"]')?.setAttribute("content", THEME_COLORS[next]);
       setDesignState(next);
-      // Server-Stand (Layout, theme-color) nachziehen und den Router-Cache leeren
-      router.refresh();
+      // erst nach dem Speichern den Server-Stand (Layout, theme-color) nachziehen und den Router-Cache leeren
+      void save({ design: next }, DESIGN_COOKIE, next).then(() => router.refresh());
     },
     [router],
   );
 
   const setSound = useCallback((on: boolean) => {
-    writeCookie(SOUND_COOKIE, on ? "on" : "off");
     setSoundState(on);
+    void save({ sound: on }, SOUND_COOKIE, on ? "on" : "off");
   }, []);
 
   const value = useMemo(() => ({ design, sound, setDesign, setSound }), [design, sound, setDesign, setSound]);
