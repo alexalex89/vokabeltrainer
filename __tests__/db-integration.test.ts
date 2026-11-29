@@ -1,0 +1,93 @@
+// @vitest-environment node
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { mkdtempSync, readFileSync, rmSync } from "fs";
+import { tmpdir } from "os";
+import path from "path";
+import { jsonReq, makeReq, params } from "./helpers";
+
+/**
+ * Läuft gegen eine echte SQLite-Datei mit der Init-Migration: prüft Driver-Adapter,
+ * Json-Feld, createMany, Transaktion und onDelete: Cascade, die die Mock-Tests nicht abdecken.
+ */
+const dir = mkdtempSync(path.join(tmpdir(), "vokabeltrainer-test-"));
+process.env.DATABASE_URL = `file:${path.join(dir, "test.db")}`;
+
+type Prisma = typeof import("@/lib/prisma").prisma;
+let prisma: Prisma;
+
+beforeAll(async () => {
+  ({ prisma } = await import("@/lib/prisma"));
+  const sql = readFileSync(path.resolve(__dirname, "../prisma/migrations/20261129000000_init/migration.sql"), "utf8");
+  for (const stmt of sql.split(/;\s*$/m).map((s) => s.trim()).filter(Boolean)) {
+    await prisma.$executeRawUnsafe(stmt);
+  }
+});
+
+afterAll(async () => {
+  await prisma.$disconnect();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe("database integration", () => {
+  it("runs the full flow: textbook → lesson → bulk vocabs → practice → answer → cascade delete", async () => {
+    const { GET: health } = await import("@/app/api/health/route");
+    expect((await health()).status).toBe(200);
+
+    const { POST: createTextbook } = await import("@/app/api/textbooks/route");
+    const tb = await (await createTextbook(jsonReq("/api/textbooks", "POST", { name: "Buch", language: "latein" }))).json();
+
+    const { POST: createLesson } = await import("@/app/api/textbooks/[id]/lessons/route");
+    const lesson = await (await createLesson(jsonReq("/x", "POST", { name: "Lektion 1" }), params({ id: tb.id }))).json();
+
+    const { POST: bulk, GET: list } = await import("@/app/api/lessons/[id]/vocabs/route");
+    const res = await bulk(
+      jsonReq("/x", "POST", {
+        items: [
+          { term: "servus", meanings: ["Sklave", "Diener"], wordType: "noun", genitive: "servī", genus: "m" },
+          { term: "et", meanings: "und, auch" },
+        ],
+      }),
+      params({ id: lesson.id }),
+    );
+    expect(res.status).toBe(201);
+    const vocabs = await (await list(makeReq("/x"), params({ id: lesson.id }))).json();
+    expect(vocabs.map((v: { term: string; meanings: string[]; position: number }) => [v.term, v.meanings, v.position])).toEqual([
+      ["servus", ["Sklave", "Diener"], 0],
+      ["et", ["und", "auch"], 1],
+    ]);
+
+    const { GET: practice } = await import("@/app/api/practice/route");
+    const { cards } = await (await practice(makeReq("/api/practice?language=latein"))).json();
+    expect(cards).toHaveLength(2);
+    expect(await (await practice(makeReq("/api/practice?language=englisch"))).json()).toEqual({ cards: [] });
+
+    const { POST: answer } = await import("@/app/api/practice/answer/route");
+    const servus = vocabs[0];
+    const r = await (
+      await answer(jsonReq("/x", "POST", { vocabId: servus.id, mode: "leitner", answers: { meaning: "diener", genitive: "servi", genus: "m" } }))
+    ).json();
+    expect(r).toMatchObject({ correct: true, box: 2 });
+    await answer(jsonReq("/x", "POST", { vocabId: vocabs[1].id, mode: "test", answers: { meaning: "oder" } }));
+
+    const stored = await prisma.vocab.findUniqueOrThrow({ where: { id: servus.id } });
+    expect(stored).toMatchObject({ box: 2, correctCount: 1 });
+    expect(stored.lastAskedAt).toBeInstanceOf(Date);
+
+    // box 2, gerade abgefragt → nicht mehr fällig; "et" bleibt in Fach 1
+    const after = await (await practice(makeReq("/api/practice?language=latein"))).json();
+    expect(after.cards.map((c: { prompt: string }) => c.prompt)).toEqual(["et"]);
+
+    const { GET: errors } = await import("@/app/api/practice/route");
+    const errorList = await (await errors(makeReq("/api/practice?language=latein&mode=errors"))).json();
+    expect(errorList.cards.map((c: { prompt: string }) => c.prompt)).toEqual(["et"]);
+
+    const { GET: overview } = await import("@/app/api/overview/route");
+    expect(await (await overview(makeReq("/api/overview?language=latein"))).json()).toMatchObject({ total: 2, boxes: [1, 1, 0, 0, 0], due: 1, errors: 1 });
+
+    const { DELETE: removeTextbook } = await import("@/app/api/textbooks/[id]/route");
+    expect((await removeTextbook(makeReq("/x"), params({ id: tb.id }))).status).toBe(204);
+    expect(await prisma.lesson.count()).toBe(0);
+    expect(await prisma.vocab.count()).toBe(0);
+    expect(await prisma.attempt.count()).toBe(0);
+  });
+});

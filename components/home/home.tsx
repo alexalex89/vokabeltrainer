@@ -1,0 +1,143 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { api } from "@/lib/client";
+import { LANGUAGES, LANGUAGE_LABELS, type Language } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+interface Overview {
+  total: number;
+  boxes: number[];
+  due: number;
+  errors: number;
+  lessons: { id: string; name: string; textbookName: string; count: number }[];
+}
+
+const selectClass = "h-9 w-full rounded-md border bg-transparent px-2 text-sm";
+
+export function Home() {
+  const [language, setLanguage] = useState<Language>("latein");
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [leitnerLesson, setLeitnerLesson] = useState("");
+  const [testLesson, setTestLesson] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    api<Overview>(`/api/overview?language=${language}`)
+      .then((o) => {
+        if (cancelled) return;
+        setOverview(o);
+        setError(null);
+        setLeitnerLesson("");
+        setTestLesson(o.lessons[0]?.id ?? "");
+      })
+      .catch((e: Error) => !cancelled && setError(e.message));
+    return () => {
+      cancelled = true;
+    };
+  }, [language]);
+
+  const link = (mode: string, lessonId?: string) =>
+    `/lernen?language=${language}&mode=${mode}${lessonId ? `&lessonId=${encodeURIComponent(lessonId)}` : ""}`;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex gap-2" role="tablist">
+        {LANGUAGES.map((l) => (
+          <Button key={l} role="tab" aria-selected={language === l} variant={language === l ? "default" : "outline"} onClick={() => setLanguage(l)}>
+            {LANGUAGE_LABELS[l]}
+          </Button>
+        ))}
+      </div>
+
+      {error && <p className="text-destructive">{error}</p>}
+
+      {overview && overview.total === 0 && (
+        <Card>
+          <CardContent className="py-6">
+            Noch keine Vokabeln für {LANGUAGE_LABELS[language]}.{" "}
+            <Link href="/admin" className="underline">
+              Jetzt Vokabeln anlegen
+            </Link>
+          </CardContent>
+        </Card>
+      )}
+
+      {overview && overview.total > 0 && (
+        <>
+          <Card>
+            <CardHeader>
+              <CardTitle>Karteikasten</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-5 gap-2 text-center">
+                {overview.boxes.map((count, i) => (
+                  <div key={i} className="rounded-md border p-2">
+                    <div className="text-xs text-muted-foreground">Fach {i + 1}</div>
+                    <div className="text-xl font-semibold">{count}</div>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Lernen</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <select className={selectClass} value={leitnerLesson} onChange={(e) => setLeitnerLesson(e.target.value)} aria-label="Lektion für Lernen">
+                <option value="">Alle Lektionen</option>
+                {overview.lessons.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.textbookName} – {l.name}
+                  </option>
+                ))}
+              </select>
+              <Button asChild className={cn("w-full", overview.due === 0 && !leitnerLesson && "pointer-events-none opacity-50")}>
+                <Link href={link("leitner", leitnerLesson)}>
+                  {leitnerLesson ? "Fällige Vokabeln lernen" : `${overview.due} fällige Vokabeln lernen`}
+                </Link>
+              </Button>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Testmodus</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <p className="text-sm text-muted-foreground">Eine Lektion komplett abfragen, unabhängig vom Fach.</p>
+              <select className={selectClass} value={testLesson} onChange={(e) => setTestLesson(e.target.value)} aria-label="Lektion für Testmodus">
+                {overview.lessons.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.textbookName} – {l.name} ({l.count})
+                  </option>
+                ))}
+              </select>
+              <Button asChild variant="secondary" className="w-full">
+                <Link href={link("test", testLesson)}>Test starten</Link>
+              </Button>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Fehlerliste</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <p className="text-sm text-muted-foreground">Die am häufigsten falsch beantworteten Vokabeln der letzten 30 Tage.</p>
+              <Button asChild variant="secondary" className={cn("w-full", overview.errors === 0 && "pointer-events-none opacity-50")}>
+                <Link href={link("errors")}>{overview.errors} Vokabeln üben</Link>
+              </Button>
+            </CardContent>
+          </Card>
+        </>
+      )}
+    </div>
+  );
+}

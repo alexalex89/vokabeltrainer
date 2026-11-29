@@ -1,0 +1,39 @@
+import { NextRequest } from "next/server";
+
+export function makeReq(url: string, opts?: RequestInit) {
+  return new NextRequest(`http://localhost:3000${url}`, opts as ConstructorParameters<typeof NextRequest>[1]);
+}
+
+export function jsonReq(url: string, method: string, body: unknown) {
+  return makeReq(url, { method, body: JSON.stringify(body), headers: { "Content-Type": "application/json" } });
+}
+
+export function params<T extends Record<string, string>>(p: T) {
+  return { params: Promise.resolve(p) };
+}
+
+export function vocabRow(over: Record<string, unknown> = {}) {
+  return {
+    id: "v1",
+    lessonId: "l1",
+    term: "servus",
+    meanings: ["Sklave", "Diener"],
+    wordType: "noun",
+    stemForms: null,
+    genitive: "servī",
+    genus: "m",
+    irregular: false,
+    simplePast: null,
+    pastParticiple: null,
+    example: "Servus laborat.",
+    box: 1,
+    correctCount: 0,
+    wrongCount: 0,
+    lastAskedAt: null,
+    position: 0,
+    createdAt: new Date("2026-01-01T00:00:00Z"),
+    updatedAt: new Date("2026-01-01T00:00:00Z"),
+    lesson: { name: "Lektion 1" },
+    ...over,
+  };
+}
