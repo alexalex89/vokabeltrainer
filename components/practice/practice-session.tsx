@@ -56,7 +56,9 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
   // wandert er ins erste Feld. Nur Karten ganz ohne Textfeld geben Weiter den Fokus.
   useEffect(() => {
     if (result) {
-      if (!firstInput.current) nextButton.current?.focus();
+      // Fokus liegt meist noch im Textfeld; sonst (z. B. Klick auf Prüfen ohne Fokus im Feld) bekommt Weiter ihn, damit Enter weiterführt
+      const inCard = Object.values(inputs.current).some((el) => el && el === document.activeElement);
+      if (!inCard) nextButton.current?.focus();
       resultBlock.current?.scrollIntoView?.({ block: "nearest" });
     } else firstInput.current?.focus();
   }, [result, index, cards]);
@@ -87,10 +89,17 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
     );
   }
 
+  const genusPending = card.fields.includes("genus") && !answers.genus;
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (result) return next();
     if (submitting) return;
+    // Ohne Genus nicht prüfen (gleich für Enter und den Prüfen-Knopf), sonst wäre die Antwort nur aus Versehen falsch
+    if (genusPending) {
+      setGenusHint(true);
+      return;
+    }
     setSubmitting(true);
     setGenusHint(false);
     try {
@@ -116,7 +125,6 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
 
   const fieldResult = (name: FieldName) => result?.fields.find((f) => f.name === name);
   const textFields: FieldName[] = card.fields.filter((n) => n !== "genus");
-  const genusPending = card.fields.includes("genus") && !answers.genus;
   const nextTextField = (name: FieldName) => textFields[textFields.indexOf(name) + 1];
   // Vor dem Prüfen: Enter springt ins nächste Textfeld bzw. verlangt das Genus; im letzten Feld prüft es.
   const enterKeyHint = (name: FieldName) => (result || nextTextField(name) || genusPending ? "next" : "go");
@@ -127,9 +135,6 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
     if (following) {
       e.preventDefault();
       inputs.current[following]?.focus();
-    } else if (genusPending) {
-      e.preventDefault();
-      setGenusHint(true);
     }
   }
 

@@ -13,8 +13,9 @@ export function ErrorMessage({ error, children }: { error: Error; children?: Rea
       <p className="text-destructive">{error.message}</p>
       {(reloadable || children) && (
         <div className="flex flex-wrap gap-2">
+          {/* type="button": die Meldung steht auch in Formularen und darf nichts abschicken */}
           {reloadable && (
-            <Button variant="outline" className="h-11 md:h-9" onClick={() => window.location.reload()}>
+            <Button type="button" variant="outline" className="h-11 md:h-9" onClick={() => window.location.reload()}>
               {RELOAD_LABELS[error.kind]}
             </Button>
           )}

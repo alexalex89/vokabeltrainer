@@ -142,6 +142,11 @@ describe("PracticeSession", () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(genitive).toHaveFocus();
 
+      // auch der Prüfen-Knopf schickt ohne Genus nicht ab
+      fireEvent.click(screen.getByText("Prüfen"));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("Bitte Genus wählen")).toBeInTheDocument();
+
       const genusF = screen.getByRole("radio", { name: "f" });
       expect(mouseDownPrevented(genusF)).toBe(true);
       fireEvent.click(genusF);
@@ -181,6 +186,17 @@ describe("PracticeSession", () => {
       expect(next).toHaveAttribute("enterkeyhint", "go");
     });
 
+    it("focuses Weiter after checking when the focus was not in a field, so Enter still goes on", async () => {
+      fetchMock.mockImplementation((url: string) =>
+        Promise.resolve(url.startsWith("/api/practice?") ? json({ cards: [cards[1]] }) : json(etResult)),
+      );
+      render(<PracticeSession language="latein" mode="test" lessonId="l1" />);
+      await screen.findByTestId("prompt");
+      (document.activeElement as HTMLElement).blur();
+      fireEvent.click(screen.getByText("Prüfen"));
+      expect(await screen.findByText("Weiter")).toHaveFocus();
+    });
+
     it("does not take the focus away from the field when tapping Prüfen or Weiter", async () => {
       fetchMock.mockImplementation((url: string) =>
         Promise.resolve(url.startsWith("/api/practice?") ? json({ cards: [cards[1]] }) : json(etResult)),
@@ -210,6 +226,13 @@ describe("PracticeSession", () => {
       expect(screen.getByRole("button", { name: "Erneut laden" })).toBeInTheDocument();
       expect(screen.getByTestId("prompt")).toHaveTextContent("et");
       expect(meaning).toHaveValue("und");
+
+      // der Knopf lädt nur neu und schickt die Antwort nicht noch einmal (unsichtbar) ab
+      const reload = vi.fn();
+      vi.stubGlobal("location", { ...window.location, reload });
+      fireEvent.click(screen.getByRole("button", { name: "Erneut laden" }));
+      expect(reload).toHaveBeenCalled();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
 
       fail = false;
       fireEvent.click(screen.getByText("Prüfen"));
