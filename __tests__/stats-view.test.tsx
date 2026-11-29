@@ -72,6 +72,18 @@ describe("StatsView", () => {
     await waitFor(() => expect(fetchMock.mock.calls.at(-1)?.[0]).toBe("/api/stats?language=latein&days=90&lessonId=l2"));
   });
 
+  it("dims the previous numbers while a new filter is loading", async () => {
+    render(<StatsView />);
+    await screen.findByTestId("streak-current");
+    let resolve: (r: Response) => void = () => {};
+    fetchMock.mockImplementation(() => new Promise<Response>((r) => (resolve = r)));
+    fireEvent.change(screen.getByLabelText("Lektion"), { target: { value: "l1" } });
+    expect(screen.getByTestId("stats-body")).toHaveAttribute("aria-busy", "true");
+
+    resolve(json(stats()));
+    await waitFor(() => expect(screen.getByTestId("stats-body")).toHaveAttribute("aria-busy", "false"));
+  });
+
   it("drops stale numbers on error and offers to reset the lesson filter", async () => {
     render(<StatsView />);
     await screen.findByTestId("streak-current");

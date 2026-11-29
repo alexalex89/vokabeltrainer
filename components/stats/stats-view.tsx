@@ -34,16 +34,19 @@ export function StatsView() {
   const [language, setLanguage] = useState<Language>("latein");
   const [lessonId, setLessonId] = useState("");
   const [days, setDays] = useState<number>(30);
-  const [stats, setStats] = useState<Stats | null>(null);
+  const [stats, setStats] = useState<(Stats & { query: string }) | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const query = `language=${language}&days=${days}${lessonId ? `&lessonId=${encodeURIComponent(lessonId)}` : ""}`;
+  // Zahlen eines vorherigen Filters bleiben bis zur neuen Antwort stehen, aber abgedimmt
+  const stale = stats !== null && stats.query !== query;
 
   useEffect(() => {
     let cancelled = false;
-    const query = `language=${language}&days=${days}${lessonId ? `&lessonId=${encodeURIComponent(lessonId)}` : ""}`;
     api<Stats>(`/api/stats?${query}`)
       .then((s) => {
         if (cancelled) return;
-        setStats(s);
+        setStats({ ...s, query });
         setError(null);
       })
       .catch((e: Error) => {
@@ -55,7 +58,7 @@ export function StatsView() {
     return () => {
       cancelled = true;
     };
-  }, [language, lessonId, days]);
+  }, [query]);
 
   const switchLanguage = (l: Language) => {
     if (l === language) return;
@@ -107,6 +110,7 @@ export function StatsView() {
             </select>
           </div>
 
+          <div className={cn("space-y-6 transition-opacity", stale && "opacity-50")} aria-busy={stale} data-testid="stats-body">
           <Card>
             <CardHeader>
               <CardTitle>Trefferquote</CardTitle>
@@ -132,6 +136,7 @@ export function StatsView() {
           <ActivityChart days={stats.days} />
           <BoxChart days={stats.days} />
           <LessonTable lessons={stats.lessons} selected={lessonId} />
+          </div>
         </>
       )}
     </div>
