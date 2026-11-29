@@ -1,6 +1,28 @@
+/**
+ * Fehler, die ein Neuladen der Seite beheben kann: abgelaufene Anmeldung am Login-Proxy (Pangolin)
+ * oder keine Verbindung. In der installierten App gibt es keinen Neu-laden-Knopf des Browsers.
+ */
+export class ReloadableError extends Error {
+  constructor(
+    readonly kind: "session" | "offline",
+    message: string,
+  ) {
+    super(message);
+    this.name = "ReloadableError";
+  }
+}
+
 /** fetch-Helfer für Client-Komponenten: wirft eine lesbare Fehlermeldung. */
 export async function api<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  let res: Response;
+  try {
+    // Eigene API-Routen leiten nie um. Eine Weiterleitung kommt vom Login-Proxy, wenn die Sitzung abgelaufen ist;
+    // ihr zu folgen, endet cross-origin in einem CORS-Fehler, der sich nicht von "offline" unterscheiden ließe.
+    res = await fetch(url, { redirect: "manual", ...init });
+  } catch {
+    throw new ReloadableError("offline", "Keine Verbindung zum Server. Bitte prüfe die Internetverbindung.");
+  }
+  if (res.type === "opaqueredirect") throw new ReloadableError("session", "Deine Anmeldung ist abgelaufen.");
   if (!res.ok) {
     let message = `Fehler ${res.status}`;
     try {

@@ -14,6 +14,14 @@ for i in $(seq 1 60); do
     [ "$page" = "200" ] || { echo "start page returned $page"; exit 1; }
     overview=$(curl -fsS 'http://127.0.0.1:3999/api/overview?language=latein')
     echo "overview: $overview"
+    # PWA: public/ muss im Image landen
+    manifest=$(curl -fsS http://127.0.0.1:3999/manifest.webmanifest)
+    case "$manifest" in *standalone*) ;; *) echo "manifest missing or without standalone"; exit 1 ;; esac
+    for f in /icons/icon-192.png /icons/icon-512.png /icons/apple-touch-icon.png /sw.js; do
+      code=$(curl -fsS -o /dev/null -w '%{http_code}' "http://127.0.0.1:3999$f")
+      [ "$code" = "200" ] || { echo "$f returned $code"; exit 1; }
+    done
+    echo "pwa assets: ok"
     exit 0
   fi
   if [ "$(docker inspect -f '{{.State.Running}}' "$NAME")" != "true" ]; then

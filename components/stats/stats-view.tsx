@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ErrorMessage } from "@/components/error-message";
 import { api } from "@/lib/client";
 import { formatDay, type DayActivity, type Streak, type Tally } from "@/lib/stats";
 import { LANGUAGES, LANGUAGE_LABELS, type Language } from "@/lib/types";
@@ -20,7 +21,8 @@ const RANGES = [14, 30, 90] as const;
 /** Fach 1–5: eine Blautönung hell → dunkel (geordnete Stufen, auf hellem Grund mind. 2:1). */
 const BOX_COLORS = ["#86b6ef", "#5598e7", "#2a78d6", "#1c5cab", "#104281"] as const;
 const BAR_COLOR = "#2a78d6";
-const selectClass = "h-9 rounded-md border bg-transparent px-2 text-sm";
+// text-base unter md: iOS zoomt bei Schrift unter 16 px beim Antippen hinein
+const selectClass = "h-11 rounded-md border bg-transparent px-2 text-base md:h-9 md:text-sm";
 
 function percent(t: Tally): string {
   return t.attempts === 0 ? "–" : `${Math.round((t.correct / t.attempts) * 100)} %`;
@@ -35,7 +37,7 @@ export function StatsView() {
   const [lessonId, setLessonId] = useState("");
   const [days, setDays] = useState<number>(30);
   const [stats, setStats] = useState<(Stats & { query: string }) | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Error | null>(null);
 
   const query = `language=${language}&days=${days}${lessonId ? `&lessonId=${encodeURIComponent(lessonId)}` : ""}`;
   // Zahlen eines vorherigen Filters bleiben bis zur neuen Antwort stehen, aber abgedimmt
@@ -53,7 +55,7 @@ export function StatsView() {
         if (cancelled) return;
         // keine Zahlen eines anderen Filters neben der Fehlermeldung stehen lassen
         setStats(null);
-        setError(e.message);
+        setError(e);
       });
     return () => {
       cancelled = true;
@@ -71,21 +73,20 @@ export function StatsView() {
     <div className="space-y-6">
       <div className="flex gap-2" role="tablist">
         {LANGUAGES.map((l) => (
-          <Button key={l} role="tab" aria-selected={language === l} variant={language === l ? "default" : "outline"} onClick={() => switchLanguage(l)}>
+          <Button key={l} role="tab" className="h-11 md:h-9" aria-selected={language === l} variant={language === l ? "default" : "outline"} onClick={() => switchLanguage(l)}>
             {LANGUAGE_LABELS[l]}
           </Button>
         ))}
       </div>
 
       {error && (
-        <div className="space-y-2">
-          <p className="text-destructive">{error}</p>
+        <ErrorMessage error={error}>
           {lessonId && (
-            <Button variant="outline" onClick={() => setLessonId("")}>
+            <Button variant="outline" className="h-11 md:h-9" onClick={() => setLessonId("")}>
               Alle Lektionen anzeigen
             </Button>
           )}
-        </div>
+        </ErrorMessage>
       )}
 
       {stats && (
@@ -177,6 +178,8 @@ function AxisLabels({ days }: { days: { day: string }[] }) {
 }
 
 const CHART_HEIGHT = 128;
+// Bei 90 Balken auf einem Handy (~280 px) würden 2-px-Lücken die Hälfte der Breite fressen
+const barGap = (n: number) => (n > 30 ? "gap-px" : "gap-0.5");
 
 function ActivityChart({ days }: { days: Stats["days"] }) {
   const max = Math.max(1, ...days.map((d) => d.vocabs));
@@ -186,7 +189,7 @@ function ActivityChart({ days }: { days: Stats["days"] }) {
         <CardTitle>Geübte Vokabeln pro Tag</CardTitle>
       </CardHeader>
       <CardContent>
-        <div className="flex items-end gap-0.5" style={{ height: CHART_HEIGHT }} role="img" aria-label="Geübte Vokabeln pro Tag, Werte in der Tabelle darunter">
+        <div className={cn("flex items-end", barGap(days.length))} style={{ height: CHART_HEIGHT }} role="img" aria-label="Geübte Vokabeln pro Tag, Werte in der Tabelle darunter">
           {days.map((d) => (
             <div
               key={d.day}
@@ -201,6 +204,7 @@ function ActivityChart({ days }: { days: Stats["days"] }) {
         <AxisLabels days={days} />
         <details className="mt-3 text-sm">
           <summary className="cursor-pointer text-muted-foreground">Als Tabelle</summary>
+          <div className="overflow-x-auto">
           <table className="mt-2 w-full text-left">
             <thead className="text-muted-foreground">
               <tr>
@@ -223,6 +227,7 @@ function ActivityChart({ days }: { days: Stats["days"] }) {
                 ))}
             </tbody>
           </table>
+          </div>
         </details>
       </CardContent>
     </Card>
@@ -252,7 +257,7 @@ function BoxChart({ days }: { days: Stats["days"] }) {
       </CardHeader>
       <CardContent>
         <BoxLegend />
-        <div className="flex items-end gap-0.5" style={{ height: CHART_HEIGHT }} role="img" aria-label="Verteilung der Vokabeln auf die Fächer am Ende jedes Tages">
+        <div className={cn("flex items-end", barGap(days.length))} style={{ height: CHART_HEIGHT }} role="img" aria-label="Verteilung der Vokabeln auf die Fächer am Ende jedes Tages">
           {days.map((d) => {
             const total = d.boxes.reduce((a, b) => a + b, 0);
             return (
@@ -280,6 +285,7 @@ function BoxChart({ days }: { days: Stats["days"] }) {
         )}
         <details className="mt-3 text-sm">
           <summary className="cursor-pointer text-muted-foreground">Als Tabelle</summary>
+          <div className="overflow-x-auto">
           <table className="mt-2 w-full text-left" data-testid="box-table">
             <thead className="text-muted-foreground">
               <tr>
@@ -302,6 +308,7 @@ function BoxChart({ days }: { days: Stats["days"] }) {
               ))}
             </tbody>
           </table>
+          </div>
         </details>
       </CardContent>
     </Card>

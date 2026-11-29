@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, createEvent } from "@testing-library/react";
 import { PracticeSession } from "@/components/practice/practice-session";
 
 const cards = [
@@ -9,6 +9,31 @@ const cards = [
 
 function json(body: unknown) {
   return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+}
+
+const servusResult = {
+  correct: false,
+  box: 1,
+  fields: [
+    { name: "meaning", correct: true, typo: false, expected: "Sklave", given: "Sklave" },
+    { name: "genitive", correct: true, typo: false, expected: "servī", given: "servi" },
+    { name: "genus", correct: false, typo: false, expected: "m", given: "f" },
+  ],
+  solution: { example: null },
+};
+const etResult = { correct: true, box: 2, fields: [{ name: "meaning", correct: true, typo: false, expected: "und", given: "und" }], solution: { example: null } };
+
+/** Enter auf der Bildschirmtastatur: keydown, ohne Formular-Submit verhindert der Browser nichts → requestSubmit */
+function pressEnter(el: HTMLElement) {
+  const ev = createEvent.keyDown(el, { key: "Enter" });
+  fireEvent(el, ev);
+  if (!ev.defaultPrevented) (el as HTMLInputElement).form?.requestSubmit();
+}
+
+function mouseDownPrevented(el: HTMLElement) {
+  const ev = createEvent.mouseDown(el);
+  fireEvent(el, ev);
+  return ev.defaultPrevented;
 }
 
 describe("PracticeSession", () => {
@@ -86,5 +111,117 @@ describe("PracticeSession", () => {
     fetchMock.mockResolvedValue(json({ cards: [] }));
     render(<PracticeSession language="englisch" mode="leitner" />);
     expect(await screen.findByText(/nichts fällig/)).toBeInTheDocument();
+  });
+
+  describe("on a phone keyboard", () => {
+    function mockAnswers(...results: unknown[]) {
+      const queue = [...results];
+      fetchMock.mockImplementation((url: string) =>
+        Promise.resolve(url.startsWith("/api/practice?") ? json({ cards }) : json(queue.shift())),
+      );
+    }
+
+    it("moves through the text fields with Enter and asks for the genus before checking", async () => {
+      mockAnswers(servusResult);
+      render(<PracticeSession language="latein" mode="leitner" />);
+      await screen.findByTestId("prompt");
+      const meaning = screen.getByLabelText("Bedeutung (Deutsch)");
+      const genitive = screen.getByLabelText("Genitiv");
+      expect(meaning).toHaveFocus();
+      expect(meaning).toHaveAttribute("enterkeyhint", "next");
+
+      fireEvent.change(meaning, { target: { value: "Sklave" } });
+      pressEnter(meaning);
+      expect(genitive).toHaveFocus();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      fireEvent.change(genitive, { target: { value: "servi" } });
+      expect(genitive).toHaveAttribute("enterkeyhint", "next");
+      pressEnter(genitive);
+      expect(await screen.findByText("Bitte Genus wählen")).toBeInTheDocument();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(genitive).toHaveFocus();
+
+      const genusF = screen.getByRole("radio", { name: "f" });
+      expect(mouseDownPrevented(genusF)).toBe(true);
+      fireEvent.click(genusF);
+      expect(screen.queryByText("Bitte Genus wählen")).not.toBeInTheDocument();
+      expect(genitive).toHaveAttribute("enterkeyhint", "go");
+      pressEnter(genitive);
+      expect(await screen.findByText("Leider falsch.")).toBeInTheDocument();
+      expect(JSON.parse(fetchMock.mock.calls[1][1].body).answers).toEqual({ meaning: "Sklave", genitive: "servi", genus: "f" });
+    });
+
+    it("keeps the focus (and the keyboard) in the field after checking and goes on with Enter", async () => {
+      mockAnswers(servusResult, etResult);
+      render(<PracticeSession language="latein" mode="leitner" />);
+      await screen.findByTestId("prompt");
+      const meaning = screen.getByLabelText("Bedeutung (Deutsch)");
+      const genitive = screen.getByLabelText("Genitiv");
+      fireEvent.change(meaning, { target: { value: "Sklave" } });
+      fireEvent.change(genitive, { target: { value: "servi" } });
+      fireEvent.click(screen.getByRole("radio", { name: "f" }));
+      genitive.focus();
+      pressEnter(genitive);
+      await screen.findByText("Leider falsch.");
+
+      expect(genitive).toHaveFocus();
+      expect(screen.getByText("Weiter")).not.toHaveFocus();
+      expect(genitive).toHaveAttribute("enterkeyhint", "next");
+      expect(genitive).toHaveAttribute("aria-readonly", "true");
+      expect(genitive).not.toHaveAttribute("readonly");
+      fireEvent.change(genitive, { target: { value: "anders" } });
+      expect(genitive).toHaveValue("servi");
+
+      pressEnter(genitive);
+      expect(await screen.findByTestId("prompt")).toHaveTextContent("et");
+      const next = screen.getByLabelText("Bedeutung (Deutsch)");
+      expect(next).toHaveFocus();
+      expect(next).toHaveValue("");
+      expect(next).toHaveAttribute("enterkeyhint", "go");
+    });
+
+    it("does not take the focus away from the field when tapping Prüfen or Weiter", async () => {
+      fetchMock.mockImplementation((url: string) =>
+        Promise.resolve(url.startsWith("/api/practice?") ? json({ cards: [cards[1]] }) : json(etResult)),
+      );
+      render(<PracticeSession language="latein" mode="test" lessonId="l1" />);
+      await screen.findByTestId("prompt");
+      const check = screen.getByText("Prüfen");
+      expect(mouseDownPrevented(check)).toBe(true);
+      fireEvent.click(check);
+      const next = await screen.findByText("Weiter");
+      expect(mouseDownPrevented(next)).toBe(true);
+    });
+
+    it("keeps the card and the answers when checking fails, and lets the user try again", async () => {
+      let fail = true;
+      fetchMock.mockImplementation((url: string) => {
+        if (url.startsWith("/api/practice?")) return Promise.resolve(json({ cards: [cards[1]] }));
+        if (fail) return Promise.reject(new TypeError("Failed to fetch"));
+        return Promise.resolve(json(etResult));
+      });
+      render(<PracticeSession language="latein" mode="test" lessonId="l1" />);
+      await screen.findByTestId("prompt");
+      const meaning = screen.getByLabelText("Bedeutung (Deutsch)");
+      fireEvent.change(meaning, { target: { value: "und" } });
+      fireEvent.click(screen.getByText("Prüfen"));
+      expect(await screen.findByText(/Keine Verbindung zum Server/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Erneut laden" })).toBeInTheDocument();
+      expect(screen.getByTestId("prompt")).toHaveTextContent("et");
+      expect(meaning).toHaveValue("und");
+
+      fail = false;
+      fireEvent.click(screen.getByText("Prüfen"));
+      expect(await screen.findByText("Richtig!")).toBeInTheDocument();
+      expect(screen.queryByText(/Keine Verbindung zum Server/)).not.toBeInTheDocument();
+    });
+
+    it("offers a new login when the session expired while loading", async () => {
+      fetchMock.mockResolvedValue({ type: "opaqueredirect", ok: false, status: 0 });
+      render(<PracticeSession language="latein" mode="leitner" />);
+      expect(await screen.findByText("Deine Anmeldung ist abgelaufen.")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Neu anmelden" })).toBeInTheDocument();
+    });
   });
 });

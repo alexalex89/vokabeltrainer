@@ -43,4 +43,11 @@ describe("Home streak", () => {
     await screen.findByText("Karteikasten");
     expect(screen.queryByTestId("home-streak")).not.toBeInTheDocument();
   });
+
+  it("offers a new login when the session expired", async () => {
+    fetchMock.mockResolvedValue({ type: "opaqueredirect", ok: false, status: 0 });
+    render(<Home />);
+    expect(await screen.findByText("Deine Anmeldung ist abgelaufen.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Neu anmelden" })).toBeInTheDocument();
+  });
 });

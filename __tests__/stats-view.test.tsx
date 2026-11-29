@@ -108,4 +108,24 @@ describe("StatsView", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Englisch" }));
     await waitFor(() => expect(fetchMock.mock.calls.at(-1)?.[0]).toBe("/api/stats?language=englisch&days=30"));
   });
+
+  it("keeps the bars readable on a phone when showing 90 days", async () => {
+    const days = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ day: `2026-09-${String((i % 28) + 1).padStart(2, "0")}`, attempts: 1, correct: 1, vocabs: 1, boxes: [1, 0, 0, 0, 0] }));
+    fetchMock.mockImplementation((url: string) => Promise.resolve(json(stats({ days: days(url.includes("days=90") ? 90 : 30) }))));
+    render(<StatsView />);
+    const chart = await screen.findByRole("img", { name: /Geübte Vokabeln pro Tag/ });
+    expect(chart).toHaveClass("gap-0.5");
+    fireEvent.change(screen.getByLabelText("Zeitraum"), { target: { value: "90" } });
+    await waitFor(() => expect(screen.getByRole("img", { name: /Geübte Vokabeln pro Tag/ }).children).toHaveLength(90));
+    expect(screen.getByRole("img", { name: /Geübte Vokabeln pro Tag/ })).toHaveClass("gap-px");
+    expect(screen.getByRole("img", { name: /Verteilung der Vokabeln/ })).toHaveClass("gap-px");
+  });
+
+  it("offers a new login next to the lesson reset when the session expired", async () => {
+    fetchMock.mockResolvedValue({ type: "opaqueredirect", ok: false, status: 0 });
+    render(<StatsView />);
+    expect(await screen.findByText("Deine Anmeldung ist abgelaufen.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Neu anmelden" })).toBeInTheDocument();
+  });
 });
