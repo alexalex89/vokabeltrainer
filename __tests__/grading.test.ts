@@ -27,6 +27,10 @@ describe("stripMacrons", () => {
   it("keeps German umlauts", () => {
     expect(stripMacrons("Mädchen öl über")).toBe("Mädchen öl über");
   });
+
+  it("removes precomposed macrons including ȳ and capitals", () => {
+    expect(stripMacrons("āēīōūȳ ĀĒĪŌŪȲ")).toBe("aeiouy AEIOUY");
+  });
 });
 
 describe("gradeGerman", () => {
@@ -132,6 +136,14 @@ describe("gradeStemForms", () => {
     expect(gradeStemForms("laudo, laudavi, laudatus", forms, term).correct).toBe(false);
   });
 
+  it("grades only the stored forms (ALE-86: monēre with only „moneō“ in the book)", () => {
+    expect(gradeStemForms("moneo", "moneō", "monēre").correct).toBe(true);
+    expect(gradeStemForms("moneō", "moneō", "monēre").correct).toBe(true);
+    expect(gradeStemForms("MONEO", "moneō", "monēre").correct).toBe(true);
+    expect(gradeStemForms("monere, moneo", "moneō", "monēre").correct).toBe(true);
+    expect(gradeStemForms("moneo, monui, monitum", "moneō", "monēre").correct).toBe(false);
+  });
+
   it("lets the learner omit placeholder forms", () => {
     const f = "sum, fuī, –";
     expect(gradeStemForms("sum, fui", f, "esse").correct).toBe(true);
@@ -235,6 +247,20 @@ describe("gradeCard", () => {
     const bad = gradeCard(noun, "latein", { meaning: "diener", genitive: "servi", genus: "f" });
     expect(bad.correct).toBe(false);
     expect(bad.fields.find((f) => f.name === "genus")).toMatchObject({ correct: false, expected: "m" });
+  });
+
+  it("accepts monēre with only the first stem form stored (ALE-86)", () => {
+    const v = vocab({ term: "monēre", meanings: ["(er)mahnen", "erinnern"], wordType: "verb", stemForms: "moneō" });
+    const r = gradeCard(v, "latein", { meaning: "mahnen", stemForms: "moneo" });
+    expect(r.correct).toBe(true);
+    expect(r.fields.find((f) => f.name === "stemForms")).toMatchObject({ correct: true, expected: "moneō" });
+  });
+
+  it("accepts ōrātor with genus only and no genitive stored (ALE-86)", () => {
+    const v = vocab({ term: "ōrātor", meanings: ["der Redner"], wordType: "noun", genitive: null, genus: "m" });
+    const r = gradeCard(v, "latein", { meaning: "der Redner", genus: "m" });
+    expect(r.correct).toBe(true);
+    expect(r.fields.map((f) => f.name)).toEqual(["meaning", "genus"]);
   });
 
   it("treats missing answers as wrong", () => {

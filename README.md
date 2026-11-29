@@ -24,9 +24,10 @@ Fehlerliste, Statistik und Lernserie sowie Foto- und CSV-Import.
   noch nicht geübt hat, behält die Serie bis gestern; ein ausgelassener Tag beendet sie. Die
   Startseite zeigt die aktuelle Serie, die Statistik zusätzlich die längste.
 - **Foto-Import** über die OpenAI-API (Vision, Structured Outputs). Pro Schulbuch lässt sich das
-  Seitenlayout als Hinweis für den Prompt hinterlegen. Vor dem Speichern kommt immer eine
-  Prüfansicht. Unterstützt werden JPEG, PNG, WebP und GIF bis 10 MB; Fotos werden im Browser auf
-  max. 2000 px verkleinert.
+  Seitenlayout als Hinweis für den Prompt hinterlegen. Bei Latein werden nur Formen übernommen, die
+  auf dem Foto stehen; fehlende Stammformen oder Genitive ergänzt der Import nicht. Vor dem Speichern
+  kommt immer eine Prüfansicht. Unterstützt werden JPEG, PNG, WebP und GIF bis 10 MB; Fotos werden
+  im Browser auf max. 2000 px verkleinert.
 - **CSV-Import und -Export** (Trennzeichen `;`, UTF-8), ebenfalls mit Prüfansicht.
 - **Verwaltung** von Schulbüchern, Lektionen und Vokabeln.
 
@@ -51,9 +52,13 @@ Fehlerliste, Statistik und Lernserie sowie Foto- und CSV-Import.
 - Lateinische Formen sowie englische Wörter und Formen müssen exakt stimmen. Längenzeichen werden
   ignoriert. Alternativen werden mit `/` oder `;` hinterlegt („was/were“), und eine davon genügt. Bei
   englischen Verben ist ein führendes „to“ optional.
-- Stammformen werden ohne den angezeigten Begriff hinterlegt („laudō, laudāvī, laudātum“). Ein
-  abgekürzter Genitiv („-ī“) akzeptiert die Abkürzung oder eine ausgeschriebene Form, die mit dem
-  Wortanfang des Begriffs (ohne die letzten zwei Buchstaben) beginnt und auf die Endung endet.
+- Hinterlegt wird nur, was im Buch steht, und alles Hinterlegte wird abgefragt. Nennt das Buch bei
+  einem Verb nur „moneō“, wird nur diese Form erwartet; nennt es bei einem Substantiv nur das Genus,
+  bleibt der Genitiv leer.
+- Stammformen werden ohne den angezeigten Begriff hinterlegt („moneō“ oder „laudō, laudāvī,
+  laudātum“). Ein abgekürzter Genitiv („-ī“) akzeptiert die Abkürzung oder eine ausgeschriebene
+  Form, die mit dem Wortanfang des Begriffs (ohne die letzten zwei Buchstaben) beginnt und auf die
+  Endung endet.
 - Pflichtfelder ohne hinterlegten Wert (z. B. ein Verb ohne Stammformen) werden nicht abgefragt.
 - Das Genus wird über die Auswahl m/f/n abgefragt, alles andere wird eingetippt.
 - Bedeutungen werden durch Komma oder Semikolon getrennt. Kommas in Klammern gehören zur
@@ -61,7 +66,7 @@ Fehlerliste, Statistik und Lernserie sowie Foto- und CSV-Import.
 - Bekannte Grenzen: Die Tippfehler-Toleranz akzeptiert auch echte Nachbarwörter („legen“ statt
   „liegen“), und „ae/oe/ue/ss“ statt Umlaut bzw. ß zählt als Fehler. Bei zweibuchstabigen Begriffen
   mit abgekürztem Genitiv („ōs, -ōris“) wird nur die Abkürzung akzeptiert. Der Foto-Import schreibt
-  Genitive deshalb voll aus.
+  einen abgekürzten Genitiv vom Foto deshalb voll aus.
 
 ## CSV-Format
 
@@ -69,6 +74,8 @@ Fehlerliste, Statistik und Lernserie sowie Foto- und CSV-Import.
 begriff;bedeutungen;wortart;stammformen;genitiv;genus;unregelmaessig;simple_past;past_participle;beispiel
 servus;Sklave, Diener;substantiv;;servī;m;;;;
 laudāre;loben, preisen;verb;laudō, laudāvī, laudātum;;;;;;
+monēre;(er)mahnen, erinnern;verb;moneō;;;;;;
+ōrātor;der Redner;substantiv;;;m;;;;
 to go;gehen;verb;;;;ja;went;gone;
 ```
 

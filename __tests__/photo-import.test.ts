@@ -49,10 +49,30 @@ describe("buildPrompt", () => {
     );
   });
 
-  it("asks for the full genitive and stem forms without the lemma in Latin", () => {
+  it("asks only for forms printed on the photo in Latin, stem forms without the lemma (ALE-86)", () => {
     const p = buildPrompt("latein", "");
-    expect(p).toMatch(/voller Genitiv/);
+    expect(p).toMatch(/nur, wenn sie auf dem Foto stehen/);
+    expect(p).toMatch(/Ergänze keine Formen/);
     expect(p).toMatch(/ohne das Lemma/);
+    expect(p).toMatch(/voll ausschreiben/);
+  });
+
+  it("tells the schema not to add Latin forms that are not printed", () => {
+    const item = buildSchema("latein").properties.vokabeln.items as unknown as { properties: Record<string, { description?: string }> };
+    expect(item.properties.stammformen.description).toMatch(/nur wenn auf dem Foto/i);
+    expect(item.properties.genitiv.description).toMatch(/nur wenn auf dem Foto/i);
+  });
+
+  it("leaves the English prompt unchanged", () => {
+    expect(buildPrompt("englisch", "Layout")).toBe(
+      [
+        "Du extrahierst Vokabeln (Englisch–Deutsch) aus dem Foto einer Schulbuch-Vokabelseite.",
+        "Übernimm jede Vokabel der Seite genau einmal, in der Reihenfolge des Buchs. Erfinde nichts; unleserliche Einträge lässt du weg.",
+        "Bedeutungen sind die deutschen Übersetzungen. Beispielsätze, Wendungen und Erläuterungen gehören ausschließlich in 'beispiel'.",
+        "Unregelmäßige Verben: Simple Past und Past Participle angeben; alternative Formen mit '/' trennen.",
+        "Seitenlayout dieses Schulbuchs: Layout",
+      ].join("\n"),
+    );
   });
 });
 
