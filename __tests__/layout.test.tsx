@@ -11,6 +11,7 @@ vi.mock("next/headers", () => ({
 
 import RootLayout, { metadata, viewport } from "@/app/layout";
 import { NavLinks } from "@/components/nav-links";
+import StartPage from "@/app/page";
 
 describe("RootLayout", () => {
   it("links the manifest with credentials so it loads behind the login proxy", async () => {
@@ -76,5 +77,17 @@ describe("NavLinks", () => {
     pathname.current = "/admin/lektion/l1";
     render(<NavLinks canManage />);
     expect(screen.getByRole("link", { name: "Vokabeln verwalten" })).toHaveAttribute("aria-current", "page");
+  });
+});
+
+describe("Start page (ALE-90)", () => {
+  it.each([
+    [null, false],
+    ["Vokabeln", false],
+    ["Admin", true],
+  ])("passes the management right for role %j to Home", async (r, expected) => {
+    role.current = r;
+    const el = await StartPage();
+    expect(el.props.canManage).toBe(expected);
   });
 });
