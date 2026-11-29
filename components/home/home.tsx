@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api } from "@/lib/client";
+import type { Streak } from "@/lib/stats";
 import { LANGUAGES, LANGUAGE_LABELS, type Language } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -14,6 +15,7 @@ interface Overview {
   due: number;
   errors: number;
   lessons: { id: string; name: string; textbookName: string; count: number }[];
+  streak: Streak;
 }
 
 const selectClass = "h-9 w-full rounded-md border bg-transparent px-2 text-sm";
@@ -55,6 +57,22 @@ export function Home() {
       </div>
 
       {error && <p className="text-destructive">{error}</p>}
+
+      {overview && (overview.streak.current > 0 || overview.streak.longest > 0) && (
+        <p className="text-sm" data-testid="home-streak">
+          {overview.streak.current > 0 ? (
+            <>
+              Lernserie: <span className="font-semibold">{overview.streak.current === 1 ? "1 Tag" : `${overview.streak.current} Tage`}</span>
+              {!overview.streak.practicedToday && " – heute noch üben!"}
+            </>
+          ) : (
+            "Heute üben, um eine neue Lernserie zu starten."
+          )}{" "}
+          <Link href="/statistik" className="text-muted-foreground underline">
+            Statistik
+          </Link>
+        </p>
+      )}
 
       {overview && overview.total === 0 && (
         <Card>
