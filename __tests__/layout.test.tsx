@@ -3,13 +3,18 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { render, screen } from "@testing-library/react";
 
 const pathname = vi.hoisted(() => ({ current: "/" }));
-vi.mock("next/navigation", () => ({ usePathname: () => pathname.current }));
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ usePathname: () => pathname.current, useRouter: () => ({ refresh }) }));
 const role = vi.hoisted(() => ({ current: null as string | null }));
+const cookieJar = vi.hoisted(() => ({ current: {} as Record<string, string> }));
 vi.mock("next/headers", () => ({
   headers: async () => new Headers(role.current === null ? {} : { "Remote-Role": role.current }),
+  cookies: async () => ({
+    get: (name: string) => (name in cookieJar.current ? { name, value: cookieJar.current[name] } : undefined),
+  }),
 }));
 
-import RootLayout, { metadata, viewport } from "@/app/layout";
+import RootLayout, { generateViewport, metadata } from "@/app/layout";
 import { NavLinks } from "@/components/nav-links";
 import StartPage from "@/app/page";
 
@@ -37,12 +42,37 @@ describe("RootLayout", () => {
     expect(doc.querySelector('nav a[href="/statistik"]')).not.toBeNull();
   });
 
-  it("sets theme colour, apple web app and icons", () => {
-    expect(viewport).toMatchObject({ themeColor: "#ffffff", viewportFit: "cover", interactiveWidget: "resizes-content" });
+  it("sets theme colour, apple web app and icons", async () => {
+    cookieJar.current = {};
+    expect(await generateViewport()).toMatchObject({ themeColor: "#ffffff", viewportFit: "cover", interactiveWidget: "resizes-content" });
     expect(metadata.appleWebApp).toMatchObject({ capable: true, statusBarStyle: "default" });
     expect(metadata.icons).toMatchObject({ icon: "/icons/icon.svg", apple: "/icons/apple-touch-icon.png" });
     // kein zweiter, automatisch erzeugter Manifest-Link ohne Credentials
     expect(metadata.manifest).toBeUndefined();
+  });
+});
+
+describe("RootLayout design (ALE-89)", () => {
+  const renderDoc = async () =>
+    new DOMParser().parseFromString(renderToStaticMarkup(await RootLayout({ children: <p>Inhalt</p> })), "text/html");
+
+  it.each([
+    [{}, "klassisch"],
+    [{ vt_design: "neon" }, "klassisch"],
+    [{ vt_design: "klassisch" }, "klassisch"],
+    [{ vt_design: "bunt" }, "bunt"],
+  ])("renders the design from the cookie on the server, so nothing flashes (%j)", async (jar, design) => {
+    cookieJar.current = jar;
+    const doc = await renderDoc();
+    expect(doc.documentElement.getAttribute("data-design")).toBe(design);
+  });
+
+  it.each([
+    [{}, "#ffffff"],
+    [{ vt_design: "bunt" }, "#f5f3ff"],
+  ])("matches the status bar colour to the design (%j)", async (jar, colour) => {
+    cookieJar.current = jar;
+    expect((await generateViewport()).themeColor).toBe(colour);
   });
 });
 

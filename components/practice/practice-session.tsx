@@ -2,12 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ErrorMessage } from "@/components/error-message";
+import { useDesign } from "@/components/design/design-provider";
+import { useReducedMotion } from "@/components/design/use-reduced-motion";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api, jsonInit } from "@/lib/client";
+import { completionPraise, pickPraise } from "@/lib/design";
+import { playSuccessSound, unlockSound } from "@/lib/sound";
 import { keyboardInset, onKeyboardGrow, revealAboveKeyboard } from "@/lib/keyboard";
 import type { PracticeCard } from "@/lib/practice";
 import type { FieldResult } from "@/lib/grading";
@@ -37,6 +42,12 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
   const [submitting, setSubmitting] = useState(false);
   const [stats, setStats] = useState({ correct: 0, wrong: 0 });
   const [reload, setReload] = useState(0);
+  // Zuspruch im Design „Bunt“: einmal beim Prüfen gewählt, damit er beim Neurendern nicht wechselt
+  const [praise, setPraise] = useState<string | null>(null);
+  const { design, sound } = useDesign();
+  const reducedMotion = useReducedMotion();
+  const bunt = design === "bunt";
+  const animate = bunt && !reducedMotion;
   const firstInput = useRef<HTMLInputElement>(null);
   const nextButton = useRef<HTMLButtonElement>(null);
   const resultBlock = useRef<HTMLDivElement>(null);
@@ -93,12 +104,14 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
         <CardContent className="space-y-4 py-6">
           {cards.length === 0 ? (
             <p>{mode === "errors" ? "Die Fehlerliste ist leer – super!" : "Gerade ist nichts fällig. Komm später wieder!"}</p>
+          ) : bunt ? (
+            <Completion correct={stats.correct} total={cards.length} animate={animate} />
           ) : (
             <p className="text-lg">
               Fertig! {stats.correct} von {cards.length} richtig.
             </p>
           )}
-          <div className="flex gap-2">
+          <div className="flex gap-2 bunt:justify-center">
             {cards.length > 0 && <Button onClick={() => { setCards(null); setReload((r) => r + 1); }}>Nochmal</Button>}
             <Button asChild variant="outline">
               <Link href="/">Zur Übersicht</Link>
@@ -122,10 +135,15 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
     }
     setSubmitting(true);
     setGenusHint(false);
+    // iOS gibt Audio nur innerhalb der Nutzergeste frei, also vor dem Abruf (der Ton folgt nach dem Ergebnis)
+    const withSound = bunt && sound;
+    if (withSound) unlockSound();
     try {
       const r = await api<AnswerResult>("/api/practice/answer", jsonInit("POST", { vocabId: card.id, mode, answers }));
       setSubmitError(null);
       setResult(r);
+      setPraise(bunt && r.correct ? pickPraise() : null);
+      if (withSound && r.correct) playSuccessSound();
       setStats((s) => (r.correct ? { ...s, correct: s.correct + 1 } : { ...s, wrong: s.wrong + 1 }));
     } catch (err) {
       // Karte und Eingaben bleiben stehen, Prüfen kann erneut gedrückt werden
@@ -137,6 +155,7 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
 
   function next() {
     setResult(null);
+    setPraise(null);
     setAnswers({});
     setSubmitError(null);
     setGenusHint(false);
@@ -161,23 +180,30 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
   }
 
   return (
-    <div>
+    <div data-language={language}>
       <div className="space-y-4">
         <div className="flex items-center justify-between text-sm text-muted-foreground">
-          <span>{MODE_TITLES[mode]}</span>
+          <span className="flex items-center gap-2">
+            {/* Bunt: Punkt in der Sprachfarbe, damit man sieht, was man übt */}
+            <span aria-hidden className="hidden size-2.5 rounded-full bg-(--lang) bunt:inline-block" />
+            {MODE_TITLES[mode]}
+          </span>
           <span>
             {index + 1} / {cards.length} · ✓ {stats.correct} · ✗ {stats.wrong}
           </span>
         </div>
+        <div aria-hidden className="hidden h-2 overflow-hidden rounded-full bg-border bunt:block">
+          <div className="h-full rounded-full bg-(--lang) transition-[width]" style={{ width: `${(index / cards.length) * 100}%` }} />
+        </div>
 
-        <Card>
+        <Card className={cn(bunt && result?.correct && "border-2 border-success", animate && result?.correct && "animate-glow")}>
           <CardContent className="space-y-4 py-4 sm:space-y-5 sm:py-6">
-            <div>
+            <div className="bunt:border-l-4 bunt:border-(--lang) bunt:pl-3">
               <div className="text-xs text-muted-foreground">
                 {card.lessonName}
                 {card.wordType !== "other" && ` · ${WORD_TYPE_LABELS[card.wordType as WordType] ?? ""}`}
               </div>
-              <div className="mt-1 text-2xl font-semibold break-words" data-testid="prompt">
+              <div className="mt-1 text-2xl font-semibold break-words bunt:text-3xl" data-testid="prompt">
                 {card.prompt}
               </div>
             </div>
@@ -232,7 +258,13 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
                         autoCorrect="off"
                         spellCheck={false}
                         placeholder={name === "stemForms" ? "Formen mit Komma trennen" : undefined}
-                        className={cn("h-11", result && "bg-muted caret-transparent", fr && (fr.correct ? "border-success" : "border-destructive"))}
+                        className={cn(
+                          "h-11",
+                          result && "bg-muted caret-transparent",
+                          fr && (fr.correct ? "border-success" : "border-destructive"),
+                          // Bunt: falsche Eingabe wackelt kurz, ohne zu bestrafen
+                          animate && fr && !fr.correct && "animate-shake",
+                        )}
                       />
                     )}
                     {name === "genus" && genusHint && (
@@ -247,10 +279,20 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
 
               {result ? (
                 <div className="space-y-3" ref={resultBlock}>
-                  <p className={cn("text-lg font-semibold", result.correct ? "text-success" : "text-destructive")}>
-                    {result.correct ? "Richtig!" : "Leider falsch."}
-                    {mode === "leitner" && <span className="ml-2 text-sm font-normal text-muted-foreground">→ Fach {result.box}</span>}
-                  </p>
+                  {result.correct && praise ? (
+                    <p className="flex items-center gap-2 text-xl font-semibold text-success" data-testid="praise">
+                      <span data-testid="praise-check" aria-hidden className={cn("inline-flex size-8 items-center justify-center rounded-full bg-success text-white", animate && "animate-pop")}>
+                        <Check className="size-5" strokeWidth={3} />
+                      </span>
+                      {praise}
+                      {mode === "leitner" && <span className="text-sm font-normal text-muted-foreground">→ Fach {result.box}</span>}
+                    </p>
+                  ) : (
+                    <p className={cn("text-lg font-semibold", result.correct ? "text-success" : "text-destructive")}>
+                      {result.correct ? "Richtig!" : "Leider falsch."}
+                      {mode === "leitner" && <span className="ml-2 text-sm font-normal text-muted-foreground">→ Fach {result.box}</span>}
+                    </p>
+                  )}
                   {result.solution.example && <p className="text-sm italic text-muted-foreground">{result.solution.example}</p>}
                   <Button ref={nextButton} type="submit" className="h-11 w-full" onMouseDown={keepFocus}>
                     Weiter
@@ -268,6 +310,23 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
       </div>
       {/* Platz unter der Karte in Höhe der Tastatur, damit Ergebnis und Weiter darüber gescrollt werden können (iOS) */}
       {result && <div ref={keyboardSpacer} aria-hidden data-testid="keyboard-spacer" />}
+    </div>
+  );
+}
+
+/** Abschluss-Ansicht im Design „Bunt“: Lob und Kennzahlen (ALE-89). */
+function Completion({ correct, total, animate }: { correct: number; total: number; animate: boolean }) {
+  const share = total > 0 ? Math.round((correct / total) * 100) : 0;
+  return (
+    <div className="space-y-3 text-center">
+      <p className={cn("text-2xl font-semibold text-primary", animate && "animate-pop")}>{completionPraise(correct, total)}</p>
+      <p className="text-lg" data-testid="completion-score">
+        <span className="text-3xl font-semibold">{correct}</span> von {total} richtig
+      </p>
+      <div aria-hidden className="h-3 overflow-hidden rounded-full bg-muted">
+        <div className="h-full rounded-full bg-success" style={{ width: `${share}%` }} />
+      </div>
+      <p className="text-sm text-muted-foreground">{share} % richtig</p>
     </div>
   );
 }

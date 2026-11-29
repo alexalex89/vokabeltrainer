@@ -12,6 +12,15 @@ for i in $(seq 1 60); do
     case "$body" in *'"database":"connected"'*) ;; *) echo "unexpected health response"; exit 1 ;; esac
     page=$(curl -fsS -o /dev/null -w '%{http_code}' http://127.0.0.1:3999/)
     [ "$page" = "200" ] || { echo "start page returned $page"; exit 1; }
+    # ALE-89: Design kommt serverseitig aus dem Cookie (kein Aufblitzen), Statusleiste passend
+    classic=$(curl -fsS http://127.0.0.1:3999/)
+    case "$classic" in *'data-design="klassisch"'*) ;; *) echo "start page without classic design"; exit 1 ;; esac
+    case "$classic" in *theme-color*) ;; *) echo "start page without theme-color"; exit 1 ;; esac
+    case "$classic" in *'content="#ffffff"'*) ;; *) echo "classic theme-color missing"; exit 1 ;; esac
+    colourful=$(curl -fsS -b 'vt_design=bunt' http://127.0.0.1:3999/)
+    case "$colourful" in *'data-design="bunt"'*) ;; *) echo "design cookie not applied on the server"; exit 1 ;; esac
+    case "$colourful" in *'content="#f5f3ff"'*) ;; *) echo "colourful theme-color missing"; exit 1 ;; esac
+    echo "design: ok"
     overview=$(curl -fsS 'http://127.0.0.1:3999/api/overview?language=latein')
     echo "overview: $overview"
     # Rollen (ALE-90): proxy.ts muss im Standalone-Image aktiv sein. Ohne -f, weil 403 hier erwartet ist.

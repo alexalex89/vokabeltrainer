@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { Home } from "@/components/home/home";
+import { DesignProvider } from "@/components/design/design-provider";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 function json(body: unknown) {
   return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -59,5 +62,40 @@ describe("Home streak", () => {
     render(<Home />);
     expect(await screen.findByText("Deine Anmeldung ist abgelaufen.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Neu anmelden" })).toBeInTheDocument();
+  });
+});
+
+describe("Home in the designs (ALE-89)", () => {
+  const fetchMock = vi.fn();
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows the streak prominently with a flame in Bunt", async () => {
+    fetchMock.mockResolvedValue(json(overview({ current: 5, longest: 5, practicedToday: false })));
+    render(
+      <DesignProvider initialDesign="bunt" initialSound>
+        <Home />
+      </DesignProvider>,
+    );
+    const streak = await screen.findByTestId("home-streak");
+    expect(streak).toHaveTextContent("5 Tage Lernserie");
+    expect(streak).toHaveTextContent("heute noch üben!");
+    expect(streak.querySelector("svg.lucide-flame")).not.toBeNull();
+  });
+
+  it("marks the language tabs for their accent colour", async () => {
+    fetchMock.mockResolvedValue(json(overview({ current: 0, longest: 0, practicedToday: false })));
+    render(<Home />);
+    expect(screen.getByRole("tab", { name: "Latein" })).toHaveAttribute("data-language", "latein");
+    expect(screen.getByRole("tab", { name: "Englisch" })).toHaveAttribute("data-language", "englisch");
+  });
+
+  it("offers the design choice even when loading fails", async () => {
+    fetchMock.mockRejectedValue(new Error("offline"));
+    render(<Home />);
+    expect(await screen.findByRole("radiogroup", { name: "Design" })).toBeInTheDocument();
   });
 });

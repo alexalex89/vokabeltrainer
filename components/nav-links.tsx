@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const linkClass = "inline-flex min-h-11 shrink-0 items-center text-muted-foreground hover:text-foreground aria-[current=page]:text-foreground aria-[current=page]:font-medium";
+const linkClass = "inline-flex min-h-11 shrink-0 items-center text-muted-foreground hover:text-foreground aria-[current=page]:text-foreground aria-[current=page]:font-medium bunt:aria-[current=page]:text-primary bunt:aria-[current=page]:underline bunt:aria-[current=page]:decoration-2 bunt:aria-[current=page]:underline-offset-8";
 
 /** Hauptnavigation; auf schmalen Bildschirmen mit kurzen Labels, damit sie nicht umbricht. Verwalten nur mit `canManage`. */
 export function NavLinks({ canManage = false }: { canManage?: boolean }) {
