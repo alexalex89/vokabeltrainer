@@ -65,12 +65,22 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
     const inCard = Object.values(inputs.current).some((el) => el && el === document.activeElement);
     if (!inCard) nextButton.current?.focus();
     // Ergebnis und Weiter über die (offene) Tastatur holen; der Abstandhalter schafft unten Platz zum Scrollen
-    const reveal = () => {
+    // und folgt der Tastaturhöhe, solange das Ergebnis steht (Tastatur zu → kein leerer Bereich)
+    const fitSpacer = () => {
       if (keyboardSpacer.current) keyboardSpacer.current.style.height = `${keyboardInset()}px`;
+    };
+    const reveal = () => {
+      fitSpacer();
       if (resultBlock.current) revealAboveKeyboard(resultBlock.current);
     };
     reveal();
-    return onKeyboardGrow(reveal);
+    const vv = window.visualViewport;
+    vv?.addEventListener("resize", fitSpacer);
+    const stopReveal = onKeyboardGrow(reveal);
+    return () => {
+      vv?.removeEventListener("resize", fitSpacer);
+      stopReveal();
+    };
   }, [result, index, cards]);
 
   if (error) return <ErrorMessage error={error} />;

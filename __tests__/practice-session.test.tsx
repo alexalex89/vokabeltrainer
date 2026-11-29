@@ -284,6 +284,13 @@ describe("PracticeSession", () => {
         vv.dispatchEvent(new Event("resize"));
         expect(scrollBy).toHaveBeenCalledWith({ top: 560 + 12 - 350 });
 
+        // Tastatur geht zu, während das Ergebnis steht → Abstandhalter schrumpft mit, kein Scrollen
+        scrollBy.mockClear();
+        vv.height = window.innerHeight;
+        vv.dispatchEvent(new Event("resize"));
+        expect(screen.getByTestId("keyboard-spacer")).toHaveStyle({ height: "0px" });
+        expect(scrollBy).not.toHaveBeenCalled();
+
         pressEnter(meaning);
         expect(await screen.findByText("Fertig! 1 von 1 richtig.")).toBeInTheDocument();
         expect(screen.queryByTestId("keyboard-spacer")).not.toBeInTheDocument();
