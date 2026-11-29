@@ -196,7 +196,8 @@ function TextbookCard({
         <ul className="divide-y">
           {textbook.lessons.map((l) => (
             <li key={l.id} className="flex flex-wrap items-center justify-between gap-x-2 py-1">
-              <label className="flex min-h-11 min-w-0 flex-1 items-center gap-3">
+              {/* Basis 12rem: auf schmalen Bildschirmen rutschen Anzahl und Knöpfe in die nächste Zeile, der Name bleibt lesbar */}
+              <label className="flex min-h-11 min-w-0 grow basis-48 items-center gap-3">
                 <input
                   type="checkbox"
                   className="size-5 shrink-0 accent-primary"
@@ -204,7 +205,7 @@ function TextbookCard({
                   checked={selected.includes(l.id)}
                   onChange={(e) => select([l.id], e.target.checked)}
                 />
-                <Link href={`/admin/lektion/${l.id}`} className="truncate underline-offset-2 hover:underline">
+                <Link href={`/admin/lektion/${l.id}`} className="min-w-0 break-words underline-offset-2 hover:underline">
                   {l.name}
                 </Link>
               </label>

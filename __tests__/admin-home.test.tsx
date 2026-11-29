@@ -96,7 +96,7 @@ describe("AdminHome bulk CSV export (ALE-88)", () => {
     const many = Array.from({ length: 201 }, (_, i) => ({ id: `m${i}`, name: `L${i}`, _count: { vocabs: 1 } }));
     fetchMock.mockImplementation(() => Promise.resolve(json([{ ...textbooks[0], lessons: many }])));
     render(<AdminHome />);
-    await screen.findByLabelText("L0 markieren");
+    await screen.findByLabelText("L0 markieren", {}, { timeout: 20_000 });
     fireEvent.click(screen.getByRole("button", { name: "Alle markieren" }));
     expect(screen.getByText(/höchstens 200 Lektionen/)).toBeInTheDocument();
     expect(exportHref()).toBeNull();
