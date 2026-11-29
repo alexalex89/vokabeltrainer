@@ -28,7 +28,7 @@ function learnerApiCalls(): string[] {
   const files = [path.resolve(__dirname, "../app/page.tsx")];
   for (const d of dirs) {
     const abs = path.resolve(__dirname, "..", d);
-    for (const f of readdirSync(abs)) if (/\.tsx?$/.test(f)) files.push(path.join(abs, f));
+    for (const f of readdirSync(abs, { recursive: true, encoding: "utf8" })) if (/\.tsx?$/.test(f)) files.push(path.join(abs, f));
   }
   const calls = new Set<string>();
   for (const f of files) {
