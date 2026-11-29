@@ -1,0 +1,83 @@
+import { describe, it, expect } from "vitest";
+import { readdirSync } from "fs";
+import path from "path";
+import { proxy, config, LEARNING_API_PATHS } from "@/proxy";
+import { makeReq } from "./helpers";
+
+/** Alle API-Pfade als Muster mit Platzhalter, z. B. "/api/lessons/x/csv". */
+function apiRoutePaths(): string[] {
+  const root = path.resolve(__dirname, "../app/api");
+  const out: string[] = [];
+  const walk = (dir: string, prefix: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        const segment = entry.name.startsWith("[") ? "x" : entry.name;
+        walk(path.join(dir, entry.name), `${prefix}/${segment}`);
+      } else if (entry.name === "route.ts") {
+        out.push(prefix);
+      }
+    }
+  };
+  walk(root, "/api");
+  return out.sort();
+}
+
+const METHODS = ["GET", "POST", "PUT", "DELETE"];
+
+function call(url: string, method: string, role?: string) {
+  return proxy(makeReq(url, { method, headers: role === undefined ? {} : { "Remote-Role": role } }));
+}
+
+function passed(res: Response) {
+  return res.headers.get("x-middleware-next") === "1";
+}
+
+describe("proxy (ALE-90)", () => {
+  const routes = apiRoutePaths();
+  const adminRoutes = routes.filter((r) => !LEARNING_API_PATHS.includes(r));
+
+  it("only runs for the API", () => {
+    expect(config.matcher).toBe("/api/:path*");
+  });
+
+  it("allowlists only existing routes, and the learning pages need nothing else", () => {
+    for (const p of LEARNING_API_PATHS) expect(routes).toContain(p);
+    expect([...LEARNING_API_PATHS].sort()).toEqual(["/api/health", "/api/overview", "/api/practice", "/api/practice/answer", "/api/stats"]);
+    expect(adminRoutes.length).toBeGreaterThan(0);
+  });
+
+  it.each([undefined, "", "Vokabeln", "Administrator"])("blocks every admin route for role %j with a readable 403", async (role) => {
+    for (const route of adminRoutes) {
+      for (const method of METHODS) {
+        const res = call(route, method, role);
+        expect(res.status, `${method} ${route}`).toBe(403);
+        const body = await res.json();
+        expect(body.error).toBe("Forbidden");
+        expect(body.details).toMatch(/Verwaltung/);
+      }
+    }
+  });
+
+  it("lets learners use the learning API", () => {
+    for (const route of LEARNING_API_PATHS) {
+      expect(passed(call(route, "GET")), route).toBe(true);
+      expect(passed(call(route, "GET", "Vokabeln")), route).toBe(true);
+    }
+    expect(passed(call("/api/practice/answer", "POST", "Vokabeln"))).toBe(true);
+  });
+
+  it("lets admins use everything", () => {
+    for (const route of routes) {
+      for (const method of METHODS) expect(passed(call(route, method, "Admin")), `${method} ${route}`).toBe(true);
+    }
+    expect(passed(call("/api/textbooks", "POST", "Vokabeln, Admin"))).toBe(true);
+  });
+
+  it("matches the allowlist exactly", () => {
+    for (const url of ["/api/practice/", "/api/stats/x", "/api/overview/../textbooks", "/api/unknown"]) {
+      expect(call(url, "GET").status, url).toBe(403);
+    }
+    // Query-Parameter ändern nichts am Pfad
+    expect(passed(call("/api/practice?language=latein&mode=leitner", "GET"))).toBe(true);
+  });
+});

@@ -107,6 +107,20 @@ Docker-Image: `ghcr.io/alexalex89/vokabeltrainer:latest` (amd64 und arm64).
   (Pangolin) freigegeben; ohne ihn wäre unter anderem der Foto-Import (und damit der OpenAI-Key) frei
   nutzbar. Läuft die Sitzung am Proxy ab, zeigt die App „Deine Anmeldung ist abgelaufen“ mit dem Knopf
   „Neu anmelden“, der die Seite neu lädt und damit zur Anmeldung des Proxys führt.
+- **Rollen:** Die App liest die Rolle aus dem Header `Remote-Role`, den Pangolin bei Anmeldung mit einem
+  Pangolin-Benutzer setzt (mehrere Rollen kommagetrennt). Nur die Rolle `Admin` darf verwalten (Bücher,
+  Lektionen, Vokabeln, Import, Export). Alle anderen, also die Rolle `Vokabeln` und Zugänge ohne Benutzer
+  (PIN, Passwort, Freigabelink), dürfen lernen und die Statistik sehen. Ohne Admin-Rolle fehlt der Menüpunkt
+  „Verwalten“, `/admin` zeigt „Keine Berechtigung“ und die Verwaltungs-API antwortet mit 403
+  (`proxy.ts`, deny-by-default: nur die Lern- und Statistik-API ist frei). Mutationen laufen nur über `/api`;
+  eine Server Action müsste die Rolle selbst prüfen (`lib/auth.ts`).
+- **Voraussetzung dafür:** Pangolin (Badger) entfernt vom Client mitgeschickte `Remote-*`-Header vor der
+  Prüfung jeder Anfrage. Dem Header ist aber nur zu trauen, wenn die App **ausschließlich über Pangolin**
+  erreichbar ist: Der Container-Port darf weder öffentlich noch im LAN noch für andere Container erreichbar
+  sein, nur für Newt bzw. Pangolin. Außerdem muss die Pangolin-Ressource die Anmeldung aktiv haben. Regeln, die
+  für einzelne Pfade (Manifest, Icons) die Anmeldung umgehen, sind unkritisch.
+- Lokal ohne Proxy gibt es keine Verwaltung. Zum Testen den Header `Remote-Role: Admin` selbst setzen, z. B.
+  per Browser-Erweiterung oder `curl -H 'Remote-Role: Admin'`.
 
 ### Installation als App (PWA)
 
