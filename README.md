@@ -35,6 +35,8 @@ Fehlerliste sowie Foto- und CSV-Import.
 - Stammformen werden ohne den angezeigten Begriff hinterlegt („laudō, laudāvī, laudātum“). Ein
   abgekürzter Genitiv („-ī“) akzeptiert die Abkürzung oder eine ausgeschriebene Form, die mit dem
   Wortanfang des Begriffs (ohne die letzten zwei Buchstaben) beginnt und auf die Endung endet.
+- Pflichtfelder ohne hinterlegten Wert (z. B. ein Verb ohne Stammformen) werden nicht abgefragt.
+- Das Genus wird über die Auswahl m/f/n abgefragt, alles andere wird eingetippt.
 - Bedeutungen werden durch Komma oder Semikolon getrennt. Kommas in Klammern gehören zur
   Bedeutung („sich freuen (über, an)“).
 - Bekannte Grenzen: Die Tippfehler-Toleranz akzeptiert auch echte Nachbarwörter („legen“ statt
@@ -67,8 +69,8 @@ Docker-Image: `ghcr.io/alexalex89/vokabeltrainer:latest` (amd64 und arm64).
 - Die Datenbank liegt im Volume `/data`. Bei einem Bind-Mount muss das Verzeichnis der uid 1001
   gehören.
 - Migrationen laufen beim Containerstart (`prisma migrate deploy`).
-- SQLite läuft im Standard-Journal-Modus (kein WAL). Eine Dateikopie des Volumes ist damit ein
-  vollständiges Backup.
+- SQLite läuft im Standard-Journal-Modus (kein WAL), es gibt also keine abgekoppelte `-wal`-Datei.
+  Eine Kopie der Datei in Ruhe ist vollständig.
 - Health-Check: `GET /api/health`.
 - **Es gibt noch kein Login.** Die App ist nur für das lokale Netz gedacht. Vor einer Freigabe nach
   außen muss eine Anmeldung ergänzt werden, sonst ist unter anderem der Foto-Import (und damit der
