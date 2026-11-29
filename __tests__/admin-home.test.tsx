@@ -136,6 +136,12 @@ describe("AdminHome lesson release (ALE-91)", () => {
     render(<AdminHome />);
     fireEvent.click(await screen.findByRole("button", { name: "Für alle freigeben" }));
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/lessons/l2", expect.objectContaining({ method: "PUT", body: JSON.stringify({ releasedToAll: true }) })));
+    const confirmMock = vi.fn().mockReturnValue(false);
+    vi.stubGlobal("confirm", confirmMock);
+    fireEvent.click(screen.getByRole("button", { name: "Sperren" }));
+    expect(confirmMock.mock.calls[0][0]).toMatch(/„Frei“ für alle sperren.*Lernstand bleibt erhalten/);
+    expect(fetchMock.mock.calls.filter(([url]) => url === "/api/lessons/l1")).toEqual([]);
+    confirmMock.mockReturnValue(true);
     fireEvent.click(screen.getByRole("button", { name: "Sperren" }));
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/lessons/l1", expect.objectContaining({ method: "PUT", body: JSON.stringify({ releasedToAll: false }) })));
   });

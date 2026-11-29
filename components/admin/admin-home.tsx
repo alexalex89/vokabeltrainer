@@ -230,7 +230,11 @@ function TextbookCard({
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => run(() => api(`/api/lessons/${l.id}`, jsonInit("PUT", { releasedToAll: !l.releasedToAll })))}
+                  onClick={() =>
+                    // Sperren blendet die Lektion bei allen ohne Einzelfreigabe sofort aus; der Lernstand bleibt
+                    (l.releasedToAll ? confirm(`Lektion „${l.name}“ für alle sperren? Wer keine Einzelfreigabe hat, sieht sie nicht mehr. Der Lernstand bleibt erhalten.`) : true) &&
+                    run(() => api(`/api/lessons/${l.id}`, jsonInit("PUT", { releasedToAll: !l.releasedToAll })))
+                  }
                 >
                   {l.releasedToAll ? "Sperren" : "Für alle freigeben"}
                 </Button>

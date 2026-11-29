@@ -96,13 +96,16 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
         <Card>
           <CardContent className="py-6">
             Noch keine Vokabeln für {LANGUAGE_LABELS[language]}.
-            {canManage && (
+            {canManage ? (
               <>
                 {" "}
                 <Link href="/admin" className="underline">
                   Jetzt Vokabeln anlegen
                 </Link>
               </>
+            ) : (
+              // ALE-91: neue Lektionen sind gesperrt, bis ein Admin sie freischaltet
+              " Sobald eine Lektion für dich freigeschaltet ist, erscheint sie hier."
             )}
           </CardContent>
         </Card>

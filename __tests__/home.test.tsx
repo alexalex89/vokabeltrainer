@@ -52,6 +52,7 @@ describe("Home streak", () => {
     const { unmount } = render(<Home />);
     expect(await screen.findByText(/Noch keine Vokabeln für Latein/)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Jetzt Vokabeln anlegen" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Sobald eine Lektion für dich freigeschaltet ist/)).toBeInTheDocument();
     unmount();
     render(<Home canManage />);
     expect(await screen.findByRole("link", { name: "Jetzt Vokabeln anlegen" })).toHaveAttribute("href", "/admin");
