@@ -63,6 +63,14 @@ describe("Home streak", () => {
     expect(await screen.findByText("Deine Anmeldung ist abgelaufen.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Neu anmelden" })).toBeInTheDocument();
   });
+
+  it("explains that learning needs an own account, without a reload button (ALE-91)", async () => {
+    const details = "Zum Lernen brauchst du ein eigenes Konto.";
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: "Forbidden", details }), { status: 403 }));
+    render(<Home />);
+    expect(await screen.findByText(details)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Neu anmelden" })).not.toBeInTheDocument();
+  });
 });
 
 describe("Home in the designs (ALE-89)", () => {

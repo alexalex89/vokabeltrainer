@@ -128,4 +128,9 @@ describe("StatsView", () => {
     expect(await screen.findByText("Deine Anmeldung ist abgelaufen.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Neu anmelden" })).toBeInTheDocument();
   });
+
+  it("loads from another endpoint for the admin view of a user (ALE-91)", async () => {
+    render(<StatsView endpoint="/api/users/u1/stats" />);
+    await waitFor(() => expect(fetchMock.mock.calls[0][0]).toBe("/api/users/u1/stats?language=latein&days=30"));
+  });
 });

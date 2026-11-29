@@ -32,7 +32,8 @@ function plural(n: number, one: string, many: string) {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-export function StatsView() {
+/** Statistik; `endpoint` erlaubt der Benutzerverwaltung (ALE-91), die Statistik eines Benutzers zu zeigen. */
+export function StatsView({ endpoint = "/api/stats" }: { endpoint?: string } = {}) {
   const [language, setLanguage] = useState<Language>("latein");
   const [lessonId, setLessonId] = useState("");
   const [days, setDays] = useState<number>(30);
@@ -45,7 +46,7 @@ export function StatsView() {
 
   useEffect(() => {
     let cancelled = false;
-    api<Stats>(`/api/stats?${query}`)
+    api<Stats>(`${endpoint}?${query}`)
       .then((s) => {
         if (cancelled) return;
         setStats({ ...s, query });
@@ -60,7 +61,7 @@ export function StatsView() {
     return () => {
       cancelled = true;
     };
-  }, [query]);
+  }, [endpoint, query]);
 
   const switchLanguage = (l: Language) => {
     if (l === language) return;

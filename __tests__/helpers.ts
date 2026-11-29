@@ -4,8 +4,13 @@ export function makeReq(url: string, opts?: RequestInit) {
   return new NextRequest(`http://localhost:3000${url}`, opts as ConstructorParameters<typeof NextRequest>[1]);
 }
 
-export function jsonReq(url: string, method: string, body: unknown) {
-  return makeReq(url, { method, body: JSON.stringify(body), headers: { "Content-Type": "application/json" } });
+export function jsonReq(url: string, method: string, body: unknown, init: { headers?: Record<string, string> } = {}) {
+  return makeReq(url, { method, body: JSON.stringify(body), headers: { "Content-Type": "application/json", ...init.headers } });
+}
+
+/** Anfrage als Pangolin-Benutzer (ALE-91), optional mit Rolle. Nur Platzhalter-Namen, keine echten Benutzer. */
+export function as(user: string, role?: string): { headers: Record<string, string> } {
+  return { headers: { "Remote-User": user, ...(role ? { "Remote-Role": role } : {}) } };
 }
 
 export function params<T extends Record<string, string>>(p: T) {

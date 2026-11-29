@@ -1,10 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { badRequest, isNotFoundError, notFound, parseBody, serverError, type RouteParams } from "@/lib/api";
 import { parseVocabDraft } from "@/lib/vocab-input";
-import { LEITNER_BOXES } from "@/lib/types";
 import { NextRequest, NextResponse } from "next/server";
 
-/** Ersetzt die Vokabelfelder; optional `box` (1–5), z. B. um eine Vokabel zurückzusetzen. */
+/** Ersetzt die Vokabelfelder. Das Fach gehört seit ALE-91 zum Lernstand jedes Benutzers und wird hier nicht gesetzt. */
 export async function PUT(req: NextRequest, { params }: RouteParams) {
   const { id } = await params;
   const body = await parseBody(req);
@@ -13,14 +12,8 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
   const parsed = parseVocabDraft(body);
   if (!parsed.ok) return badRequest(parsed.error);
 
-  const data: Record<string, unknown> = { ...parsed.value };
-  if (body.box !== undefined) {
-    if (!Number.isInteger(body.box) || body.box < 1 || body.box > LEITNER_BOXES) return badRequest(`box must be 1-${LEITNER_BOXES}`);
-    data.box = body.box;
-  }
-
   try {
-    return NextResponse.json(await prisma.vocab.update({ where: { id }, data }));
+    return NextResponse.json(await prisma.vocab.update({ where: { id }, data: parsed.value }));
   } catch (error) {
     return isNotFoundError(error) ? notFound() : serverError(error);
   }

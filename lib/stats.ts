@@ -1,4 +1,4 @@
-import { berlinDayNumber, nextBox } from "@/lib/leitner";
+import { APP_TIME_ZONE, berlinDayNumber, nextBox } from "@/lib/leitner";
 import { LEITNER_BOXES } from "@/lib/types";
 
 /**
@@ -49,6 +49,13 @@ export function dayKey(dayNumber: number): string {
 export function formatDay(key: string): string {
   const [, month, day] = key.split("-");
   return `${day}.${month}.`;
+}
+
+const berlinDate = new Intl.DateTimeFormat("de-DE", { timeZone: APP_TIME_ZONE, day: "2-digit", month: "2-digit", year: "numeric" });
+
+/** Zeitpunkt (ISO) → Berliner Kalenderdatum "TT.MM.JJJJ", unabhängig von der Zeitzone des Geräts. */
+export function formatBerlinDate(iso: string): string {
+  return berlinDate.format(new Date(iso));
 }
 
 function clampBox(box: number): number {

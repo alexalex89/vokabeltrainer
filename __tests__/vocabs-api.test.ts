@@ -80,16 +80,15 @@ describe("/api/vocabs/[id]", () => {
 
   it("PUT validates and updates fields", async () => {
     mockPrisma.vocab.update.mockResolvedValue(vocabRow());
-    const res = await PUT(jsonReq("/api/vocabs/v1", "PUT", { term: "servus", meanings: ["Sklave"], box: 1 }), params({ id: "v1" }));
+    const res = await PUT(jsonReq("/api/vocabs/v1", "PUT", { term: "servus", meanings: ["Sklave"], box: 3 }), params({ id: "v1" }));
     expect(res.status).toBe(200);
-    expect(mockPrisma.vocab.update.mock.calls[0][0]).toMatchObject({ where: { id: "v1" }, data: { term: "servus", box: 1 } });
+    expect(mockPrisma.vocab.update.mock.calls[0][0]).toMatchObject({ where: { id: "v1" }, data: { term: "servus" } });
+    // ALE-91: das Fach gehört zum Lernstand jedes Benutzers, nicht zur Vokabel
+    expect(mockPrisma.vocab.update.mock.calls[0][0].data).not.toHaveProperty("box");
   });
 
-  it("PUT rejects invalid data and box", async () => {
+  it("PUT rejects invalid data", async () => {
     expect((await PUT(jsonReq("/api/vocabs/v1", "PUT", { term: "" }), params({ id: "v1" }))).status).toBe(400);
-    expect(
-      (await PUT(jsonReq("/api/vocabs/v1", "PUT", { term: "a", meanings: ["b"], box: 6 }), params({ id: "v1" }))).status,
-    ).toBe(400);
   });
 
   it("PUT and DELETE return 404 for unknown vocab", async () => {

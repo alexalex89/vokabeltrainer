@@ -103,3 +103,40 @@ describe("AdminHome bulk CSV export (ALE-88)", () => {
     expect(screen.getByRole("button", { name: "CSV exportieren" })).toBeDisabled();
   }, 30_000); // 201 Lektionen zu rendern ist in jsdom langsam
 });
+
+describe("AdminHome lesson release (ALE-91)", () => {
+  const fetchMock = vi.fn();
+  const books = [
+    {
+      id: "t1",
+      name: "Latein",
+      language: "latein",
+      layoutHint: "",
+      lessons: [
+        { id: "l1", name: "Frei", releasedToAll: true, _count: { vocabs: 3, releases: 0 } },
+        { id: "l2", name: "Neu", releasedToAll: false, _count: { vocabs: 2, releases: 2 } },
+      ],
+    },
+  ];
+  beforeEach(() => {
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(() => Promise.resolve(json(books)));
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows the release state and links to the user management", async () => {
+    render(<AdminHome />);
+    expect(await screen.findByTestId("release-l1")).toHaveTextContent("für alle frei");
+    expect(screen.getByTestId("release-l2")).toHaveTextContent("gesperrt, für 2 einzeln frei");
+    expect(screen.getByRole("link", { name: "Benutzer verwalten" })).toHaveAttribute("href", "/admin/benutzer");
+  });
+
+  it("releases a locked lesson to everyone and locks a released one", async () => {
+    render(<AdminHome />);
+    fireEvent.click(await screen.findByRole("button", { name: "Für alle freigeben" }));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/lessons/l2", expect.objectContaining({ method: "PUT", body: JSON.stringify({ releasedToAll: true }) })));
+    fireEvent.click(screen.getByRole("button", { name: "Sperren" }));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/lessons/l1", expect.objectContaining({ method: "PUT", body: JSON.stringify({ releasedToAll: false }) })));
+  });
+});

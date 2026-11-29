@@ -109,18 +109,31 @@ Docker-Image: `ghcr.io/alexalex89/vokabeltrainer:latest` (amd64 und arm64).
   „Neu anmelden“, der die Seite neu lädt und damit zur Anmeldung des Proxys führt.
 - **Rollen:** Die App liest die Rolle aus dem Header `Remote-Role`, den Pangolin bei Anmeldung mit einem
   Pangolin-Benutzer setzt (mehrere Rollen kommagetrennt). Nur die Rolle `Admin` (Groß-/Kleinschreibung egal) darf verwalten (Bücher,
-  Lektionen, Vokabeln, Import, Export). Alle anderen, also die Rolle `Vokabeln` und Zugänge ohne Benutzer
-  (PIN, Passwort, Freigabelink), dürfen lernen und die Statistik sehen. Ohne Admin-Rolle fehlt der Menüpunkt
+  Lektionen, Vokabeln, Import, Export, Benutzer, Freigaben). Alle anderen mit Pangolin-Benutzer, also die Rolle
+  `Vokabeln`, dürfen lernen und ihre Statistik sehen. Ohne Admin-Rolle fehlt der Menüpunkt
   „Verwalten“, `/admin` zeigt „Keine Berechtigung“ und die Verwaltungs-API antwortet mit 403
   (`proxy.ts`, deny-by-default: nur die Lern- und Statistik-API ist frei). Mutationen laufen nur über `/api`;
   eine Server Action müsste die Rolle selbst prüfen (`lib/auth.ts`).
+- **Eigener Lernstand:** Jeder Pangolin-Benutzer (Header `Remote-User`, Anzeigename aus `Remote-Name`) hat
+  seinen eigenen Lernstand: Fächer, Zähler, Antworten, Fehlerliste, Statistik und Lernserie. Er wird beim
+  ersten Aufruf angelegt. Zugänge ohne Benutzer (PIN, Passwort, Freigabelink) bekommen beim Lernen nur die
+  Meldung, dass sie ein eigenes Konto brauchen, und schreiben keine Daten.
+- **Lektionsfreigabe:** Neue Lektionen sind gesperrt. Admins schalten sie in „Vokabeln verwalten“ für alle
+  frei oder in „Benutzer verwalten“ für einzelne Benutzer. Eine entzogene Freigabe blendet die Lektion aus,
+  der Lernstand darin bleibt. Admins sehen beim Lernen alle Lektionen.
+- **Benutzerverwaltung** (`/admin/benutzer`): Liste aller Benutzer, die den Trainer schon genutzt haben, mit
+  Statistik je Benutzer; Lernstand einzeln oder für alle zurücksetzen (nicht rückgängig zu machen).
+- **Bisheriger Lernstand:** Der gemeinsame Lernstand von vor der Umstellung liegt nach dem Update beim
+  Platzhalter „Bisheriger Lernstand“. Zuordnen in dieser Reihenfolge: Der Lernende öffnet den Trainer einmal,
+  ohne eine Karte zu beantworten; ein Admin ordnet ihm in „Benutzer verwalten“ den bisherigen Lernstand zu;
+  erst dann üben. Wer schon eigenen Lernstand hat, muss vorher zurückgesetzt werden.
 - **Voraussetzung dafür:** Pangolin (Badger) entfernt vom Client mitgeschickte `Remote-*`-Header vor der
   Prüfung jeder Anfrage. Dem Header ist aber nur zu trauen, wenn die App **ausschließlich über Pangolin**
   erreichbar ist: Der Container-Port darf weder öffentlich noch im LAN noch für andere Container erreichbar
   sein, nur für Newt bzw. Pangolin. Außerdem muss die Pangolin-Ressource die Anmeldung aktiv haben. Regeln, die
   für einzelne Pfade (Manifest, Icons) die Anmeldung umgehen, sind unkritisch.
-- Lokal ohne Proxy gibt es keine Verwaltung. Zum Testen den Header `Remote-Role: Admin` selbst setzen, z. B.
-  per Browser-Erweiterung oder `curl -H 'Remote-Role: Admin'`.
+- Lokal ohne Proxy gibt es weder Lernstand noch Verwaltung. Zum Testen die Header selbst setzen, z. B. per
+  Browser-Erweiterung oder `curl -H 'Remote-User: test' -H 'Remote-Role: Admin'`.
 
 ### Installation als App (PWA)
 

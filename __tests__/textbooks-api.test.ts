@@ -22,6 +22,17 @@ describe("textbooks API", () => {
   it("lists textbooks with lessons", async () => {
     mockPrisma.textbook.findMany.mockResolvedValue([{ id: "t1", lessons: [] }]);
     expect(await (await LIST()).json()).toEqual([{ id: "t1", lessons: [] }]);
+    // Freigabestand je Lektion für die Verwaltung (ALE-91)
+    expect(mockPrisma.textbook.findMany.mock.calls[0][0].include.lessons.include).toEqual({ _count: { select: { vocabs: true, releases: true } } });
+  });
+
+  it("releases a lesson to everyone and locks it again (ALE-91)", async () => {
+    mockPrisma.lesson.update.mockResolvedValue({ id: "l1" });
+    await UPDATE_LESSON(jsonReq("/api/lessons/l1", "PUT", { releasedToAll: true }), params({ id: "l1" }));
+    expect(mockPrisma.lesson.update).toHaveBeenCalledWith({ where: { id: "l1" }, data: { releasedToAll: true } });
+    await UPDATE_LESSON(jsonReq("/api/lessons/l1", "PUT", { releasedToAll: false }), params({ id: "l1" }));
+    expect(mockPrisma.lesson.update).toHaveBeenLastCalledWith({ where: { id: "l1" }, data: { releasedToAll: false } });
+    expect((await UPDATE_LESSON(jsonReq("/api/lessons/l1", "PUT", { releasedToAll: "yes" }), params({ id: "l1" }))).status).toBe(400);
   });
 
   it("creates a textbook with validated language", async () => {
