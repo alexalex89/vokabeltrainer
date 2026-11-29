@@ -83,11 +83,11 @@ export function buildPrompt(language: Language, layoutHint: string): string {
   const lines = [
     `Du extrahierst Vokabeln (${lang}–Deutsch) aus dem Foto einer Schulbuch-Vokabelseite.`,
     "Übernimm jede Vokabel der Seite genau einmal, in der Reihenfolge des Buchs. Erfinde nichts; unleserliche Einträge lässt du weg.",
-    "Ergänze keine Formen aus deinem Wissen: Was nicht auf dem Foto steht, ist null.",
     "Bedeutungen sind die deutschen Übersetzungen. Beispielsätze, Wendungen und Erläuterungen gehören ausschließlich in 'beispiel'.",
   ];
   if (language === "latein") {
     lines.push(
+      "Ergänze keine Formen aus deinem Wissen: Was nicht auf dem Foto steht, ist null.",
       "Substantive: Genus m/f/n. Genitiv Singular nur, wenn er auf dem Foto steht; eine Abkürzung wie '-ī' dann voll ausschreiben.",
       "Verben: Stammformen nur, wenn sie auf dem Foto stehen, und nur die dort genannten (steht nur 'moneō', dann nur 'moneō'); ohne das Lemma selbst, kommagetrennt. Längenzeichen wie im Buch übernehmen.",
     );

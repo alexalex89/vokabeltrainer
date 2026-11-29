@@ -64,7 +64,15 @@ describe("buildPrompt", () => {
   });
 
   it("leaves the English prompt unchanged", () => {
-    expect(buildPrompt("englisch", "")).toContain("Unregelmäßige Verben: Simple Past und Past Participle angeben");
+    expect(buildPrompt("englisch", "Layout")).toBe(
+      [
+        "Du extrahierst Vokabeln (Englisch–Deutsch) aus dem Foto einer Schulbuch-Vokabelseite.",
+        "Übernimm jede Vokabel der Seite genau einmal, in der Reihenfolge des Buchs. Erfinde nichts; unleserliche Einträge lässt du weg.",
+        "Bedeutungen sind die deutschen Übersetzungen. Beispielsätze, Wendungen und Erläuterungen gehören ausschließlich in 'beispiel'.",
+        "Unregelmäßige Verben: Simple Past und Past Participle angeben; alternative Formen mit '/' trennen.",
+        "Seitenlayout dieses Schulbuchs: Layout",
+      ].join("\n"),
+    );
   });
 });
 

@@ -24,10 +24,10 @@ Fehlerliste, Statistik und Lernserie sowie Foto- und CSV-Import.
   noch nicht geübt hat, behält die Serie bis gestern; ein ausgelassener Tag beendet sie. Die
   Startseite zeigt die aktuelle Serie, die Statistik zusätzlich die längste.
 - **Foto-Import** über die OpenAI-API (Vision, Structured Outputs). Pro Schulbuch lässt sich das
-  Seitenlayout als Hinweis für den Prompt hinterlegen. Übernommen werden nur Formen, die auf dem
-  Foto stehen; fehlende Stammformen oder Genitive ergänzt der Import nicht. Vor dem Speichern kommt
-  immer eine Prüfansicht. Unterstützt werden JPEG, PNG, WebP und GIF bis 10 MB; Fotos werden im Browser auf
-  max. 2000 px verkleinert.
+  Seitenlayout als Hinweis für den Prompt hinterlegen. Bei Latein werden nur Formen übernommen, die
+  auf dem Foto stehen; fehlende Stammformen oder Genitive ergänzt der Import nicht. Vor dem Speichern
+  kommt immer eine Prüfansicht. Unterstützt werden JPEG, PNG, WebP und GIF bis 10 MB; Fotos werden
+  im Browser auf max. 2000 px verkleinert.
 - **CSV-Import und -Export** (Trennzeichen `;`, UTF-8), ebenfalls mit Prüfansicht.
 - **Verwaltung** von Schulbüchern, Lektionen und Vokabeln.
 
