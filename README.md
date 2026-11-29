@@ -38,7 +38,9 @@ Fehlerliste sowie Foto- und CSV-Import.
 - Bedeutungen werden durch Komma oder Semikolon getrennt. Kommas in Klammern gehören zur
   Bedeutung („sich freuen (über, an)“).
 - Bekannte Grenzen: Die Tippfehler-Toleranz akzeptiert auch echte Nachbarwörter („legen“ statt
-  „liegen“), und „ae/oe/ue/ss“ statt Umlaut bzw. ß zählt als Fehler.
+  „liegen“), und „ae/oe/ue/ss“ statt Umlaut bzw. ß zählt als Fehler. Bei zweibuchstabigen Begriffen
+  mit abgekürztem Genitiv („ōs, -ōris“) wird nur die Abkürzung akzeptiert. Der Foto-Import schreibt
+  Genitive deshalb voll aus.
 
 ## CSV-Format
 
