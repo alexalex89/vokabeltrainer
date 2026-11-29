@@ -244,6 +244,56 @@ describe("PracticeSession", () => {
       expect(screen.queryByText(/Keine Verbindung zum Server/)).not.toBeInTheDocument();
     });
 
+    describe("with the keyboard covering the lower part of the screen (iOS)", () => {
+      class FakeViewport extends EventTarget {
+        height = 400;
+        offsetTop = 0;
+      }
+      let vv: FakeViewport;
+      let scrollBy: ReturnType<typeof vi.spyOn>;
+      beforeEach(() => {
+        vv = new FakeViewport();
+        Object.defineProperty(window, "visualViewport", { configurable: true, value: vv });
+        scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+        vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ top: 500, bottom: 560, height: 60 } as DOMRect);
+      });
+      afterEach(() => {
+        Reflect.deleteProperty(window, "visualViewport");
+        vi.restoreAllMocks();
+      });
+
+      it("scrolls the result and Weiter above the keyboard after checking, keeps the focus, and reserves room below", async () => {
+        fetchMock.mockImplementation((url: string) =>
+          Promise.resolve(url.startsWith("/api/practice?") ? json({ cards: [cards[1]] }) : json(etResult)),
+        );
+        render(<PracticeSession language="latein" mode="test" lessonId="l1" />);
+        await screen.findByTestId("prompt");
+        const meaning = screen.getByLabelText("Bedeutung (Deutsch)");
+        meaning.focus();
+        fireEvent.change(meaning, { target: { value: "und" } });
+        pressEnter(meaning);
+        await screen.findByText("Richtig!");
+
+        expect(meaning).toHaveFocus();
+        expect(scrollBy).toHaveBeenCalledWith({ top: 560 + 12 - 400 });
+        expect(screen.getByTestId("keyboard-spacer")).toHaveStyle({ height: `${window.innerHeight - 400}px` });
+
+        // Tastatur wächst kurz danach (z. B. Vorschlagsleiste) → erneut aufdecken
+        scrollBy.mockClear();
+        vv.height = 350;
+        vv.dispatchEvent(new Event("resize"));
+        expect(scrollBy).toHaveBeenCalledWith({ top: 560 + 12 - 350 });
+
+        pressEnter(meaning);
+        expect(await screen.findByText("Fertig! 1 von 1 richtig.")).toBeInTheDocument();
+        expect(screen.queryByTestId("keyboard-spacer")).not.toBeInTheDocument();
+        scrollBy.mockClear();
+        vv.height = 300;
+        vv.dispatchEvent(new Event("resize"));
+        expect(scrollBy).not.toHaveBeenCalled();
+      });
+    });
+
     it("offers a new login when the session expired while loading", async () => {
       fetchMock.mockResolvedValue({ type: "opaqueredirect", ok: false, status: 0 });
       render(<PracticeSession language="latein" mode="leitner" />);
