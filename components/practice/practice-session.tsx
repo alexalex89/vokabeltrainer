@@ -197,7 +197,12 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
                       }}
                       value={answers[name] ?? ""}
                       // nicht readOnly: iOS schließt sonst die Tastatur; nach dem Prüfen werden Eingaben ignoriert
-                      onChange={(e) => !result && setAnswers((a) => ({ ...a, [name]: e.target.value }))}
+                      onChange={(e) => {
+                        if (result) return;
+                        // Wert sofort lesen: der Updater läuft erst beim Rendern, dann kann React das Feld schon zurückgesetzt haben
+                        const value = e.target.value;
+                        setAnswers((a) => ({ ...a, [name]: value }));
+                      }}
                       onKeyDown={(e) => onEnter(e, name)}
                       aria-readonly={result ? true : undefined}
                       enterKeyHint={enterKeyHint(name)}
