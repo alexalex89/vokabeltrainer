@@ -9,7 +9,9 @@ describe("PUT /api/design (ALE-89)", () => {
     const res = await PUT(jsonReq("/api/design", "PUT", { design: "bunt" }));
     expect(res.status).toBe(204);
     const cookie = res.cookies.get("vt_design");
-    expect(cookie).toMatchObject({ value: "bunt", path: "/", maxAge: ONE_YEAR, sameSite: "lax", httpOnly: true });
+    expect(cookie).toMatchObject({ value: "bunt", path: "/", maxAge: ONE_YEAR, sameSite: "lax" });
+    // nicht httpOnly, sonst könnte der Rückfall per document.cookie die Wahl nicht mehr ändern
+    expect(cookie?.httpOnly).toBeFalsy();
     expect(res.cookies.get("vt_sound")).toBeUndefined();
   });
 

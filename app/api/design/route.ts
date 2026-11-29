@@ -18,7 +18,8 @@ export async function PUT(req: NextRequest) {
 
   // Hinter dem Login-Proxy kommt die Anfrage per http an, das Original-Protokoll steht im Header
   const secure = req.nextUrl.protocol === "https:" || req.headers.get("x-forwarded-proto") === "https";
-  const options = { path: "/", maxAge: COOKIE_MAX_AGE, sameSite: "lax" as const, httpOnly: true, secure };
+  // Nicht httpOnly: die Werte sind nicht geheim, und der Rückfall im Client (document.cookie) muss sie überschreiben können
+  const options = { path: "/", maxAge: COOKIE_MAX_AGE, sameSite: "lax" as const, secure };
   const res = new NextResponse(null, { status: 204 });
   if (design !== undefined) res.cookies.set(DESIGN_COOKIE, design, options);
   if (sound !== undefined) res.cookies.set(SOUND_COOKIE, sound ? "on" : "off", options);
