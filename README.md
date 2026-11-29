@@ -1,3 +1,82 @@
 # Vokabeltrainer
 
-Selbst gehosteter Vokabeltrainer (Latein & Englisch) mit Leitner-System.
+Selbst gehosteter Vokabeltrainer für Latein und Englisch mit Leitner-System, Testmodus,
+Fehlerliste sowie Foto- und CSV-Import.
+
+## Funktionen
+
+- **Leitner-System** mit 5 Fächern: richtig → ein Fach weiter, falsch → zurück in Fach 1.
+  Fällig nach Kalendertagen (Europe/Berlin): Fach 1 immer, Fach 2 nach 1, Fach 3 nach 3,
+  Fach 4 nach 7, Fach 5 nach 14 Tagen. Optional auf eine Lektion beschränkbar.
+- **Abfrage per Eintippen**
+  - Latein: Latein wird angezeigt, Deutsch wird eingetippt; Verben zusätzlich mit Stammformen,
+    Substantive mit Genitiv und Genus.
+  - Englisch: Deutsch wird angezeigt, Englisch wird eingetippt; unregelmäßige Verben zusätzlich
+    mit Simple Past und Past Participle.
+- **Testmodus:** eine Lektion komplett abfragen, unabhängig vom Fach (ändert keine Fächer).
+- **Fehlerliste:** die am häufigsten falsch beantworteten Vokabeln der letzten 30 Tage. Eine Vokabel
+  fällt heraus, wenn sie zweimal hintereinander richtig beantwortet wurde.
+- **Foto-Import** über die OpenAI-API (Vision, Structured Outputs). Pro Schulbuch lässt sich das
+  Seitenlayout als Hinweis für den Prompt hinterlegen. Vor dem Speichern kommt immer eine
+  Prüfansicht.
+- **CSV-Import und -Export** (Trennzeichen `;`, UTF-8), ebenfalls mit Prüfansicht.
+- **Verwaltung** von Schulbüchern, Lektionen und Vokabeln.
+
+## Bewertung
+
+- Groß-/Kleinschreibung und Leerzeichen am Rand werden ignoriert.
+- Deutsch: Eine der hinterlegten Bedeutungen genügt. Klammerteile sind optional
+  („(sich) freuen“ = „freuen“). Ab 5 Buchstaben wird ein Tippfehler akzeptiert, die richtige
+  Schreibweise wird angezeigt.
+- Lateinische Formen sowie englische Wörter und Formen müssen exakt stimmen. Längenzeichen werden
+  ignoriert. Alternativen werden mit `/` oder `;` hinterlegt („was/were“), und eine davon genügt. Bei
+  englischen Verben ist ein führendes „to“ optional.
+- Stammformen werden ohne den angezeigten Begriff hinterlegt („laudō, laudāvī, laudātum“). Ein
+  abgekürzter Genitiv („-ī“) akzeptiert auch die ausgeschriebene Form.
+- Bekannte Grenzen: Die Tippfehler-Toleranz akzeptiert auch echte Nachbarwörter („legen“ statt
+  „liegen“), und „ae/oe/ue/ss“ statt Umlaut bzw. ß zählt als Fehler.
+
+## CSV-Format
+
+```
+begriff;bedeutungen;wortart;stammformen;genitiv;genus;unregelmaessig;simple_past;past_participle;beispiel
+servus;Sklave, Diener;substantiv;;servī;m;;;;
+laudāre;loben, preisen;verb;laudō, laudāvī, laudātum;;;;;;
+to go;gehen;verb;;;;ja;went;gone;
+```
+
+`wortart`: `verb`, `substantiv` oder `sonstige`. Mehrere Bedeutungen trennst du mit Komma.
+
+## Betrieb
+
+Docker-Image: `ghcr.io/alexalex89/vokabeltrainer:latest` (amd64 und arm64).
+`docker-compose.yml` zeigt ein Beispiel.
+
+| Variable | Bedeutung |
+|---|---|
+| `DATABASE_URL` | SQLite-Datei, Default im Image `file:/data/vokabeltrainer.db` |
+| `OPENAI_API_KEY` | Eigener Key für den Foto-Import. Ohne Key läuft alles außer dem Foto-Import. |
+| `OPENAI_MODEL` | Optional, Default `gpt-4.1-mini` |
+
+- Die Datenbank liegt im Volume `/data`. Bei einem Bind-Mount muss das Verzeichnis der uid 1001
+  gehören.
+- Migrationen laufen beim Containerstart (`prisma migrate deploy`).
+- SQLite läuft im Standard-Journal-Modus (kein WAL). Eine Dateikopie des Volumes ist damit ein
+  vollständiges Backup.
+- Health-Check: `GET /api/health`.
+- **Es gibt noch kein Login.** Die App ist nur für das lokale Netz gedacht. Vor einer Freigabe nach
+  außen muss eine Anmeldung ergänzt werden, sonst ist unter anderem der Foto-Import (und damit der
+  OpenAI-Key) frei nutzbar.
+
+## Entwicklung
+
+```bash
+corepack enable
+pnpm install
+cp .env.example .env
+pnpm db:generate
+pnpm prisma migrate deploy
+pnpm dev
+```
+
+Checks: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:tz`.

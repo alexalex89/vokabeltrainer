@@ -1,0 +1,219 @@
+import { parseVocabDraft } from "@/lib/vocab-input";
+import type { Language, VocabDraft } from "@/lib/types";
+
+export const DEFAULT_OPENAI_MODEL = "gpt-4.1-mini";
+export const OPENAI_URL = "https://api.openai.com/v1/chat/completions";
+export const OPENAI_TIMEOUT_MS = 90_000;
+
+export class PhotoImportError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message);
+    this.name = "PhotoImportError";
+  }
+}
+
+const nullableString = { type: ["string", "null"] } as const;
+const meanings = {
+  type: "array",
+  items: { type: "string" },
+  description: "Deutsche Bedeutungen, jede als eigener Eintrag. Keine Beispielsätze.",
+} as const;
+const beispiel = {
+  type: ["string", "null"],
+  description: "Beispielsatz oder Wendung aus der Beispielspalte, sonst null. Niemals Bedeutungen hier eintragen.",
+} as const;
+
+const LATIN_ITEM = {
+  type: "object",
+  additionalProperties: false,
+  required: ["latein", "bedeutungen", "wortart", "stammformen", "genitiv", "genus", "beispiel"],
+  properties: {
+    latein: { type: "string", description: "Lateinisches Lemma wie im Buch, mit Längenzeichen falls vorhanden." },
+    bedeutungen: meanings,
+    wortart: { type: "string", enum: ["verb", "substantiv", "sonstige"] },
+    stammformen: {
+      ...nullableString,
+      description: "Nur bei Verben: die weiteren Stammformen OHNE das Lemma, kommagetrennt (z. B. 'laudō, laudāvī, laudātum'); sonst null.",
+    },
+    genitiv: {
+      ...nullableString,
+      description: "Nur bei Substantiven: der VOLLE Genitiv Singular (z. B. 'servī', nicht '-ī'); sonst null.",
+    },
+    genus: { type: ["string", "null"], enum: ["m", "f", "n", null], description: "Nur bei Substantiven, sonst null." },
+    beispiel,
+  },
+} as const;
+
+const ENGLISH_ITEM = {
+  type: "object",
+  additionalProperties: false,
+  required: ["englisch", "bedeutungen", "wortart", "unregelmaessig", "simple_past", "past_participle", "beispiel"],
+  properties: {
+    englisch: {
+      type: "string",
+      description: "Englisches Wort oder Wendung, Verben mit 'to'. Mehrere gleichwertige Schreibweisen mit '/' trennen.",
+    },
+    bedeutungen: meanings,
+    wortart: { type: "string", enum: ["verb", "substantiv", "sonstige"] },
+    unregelmaessig: { type: "boolean", description: "true nur bei unregelmäßigen Verben." },
+    simple_past: { ...nullableString, description: "Nur bei unregelmäßigen Verben, Alternativen mit '/' (z. B. 'was/were')." },
+    past_participle: { ...nullableString, description: "Nur bei unregelmäßigen Verben, Alternativen mit '/'." },
+    beispiel,
+  },
+} as const;
+
+export function buildSchema(language: Language) {
+  return {
+    type: "object",
+    additionalProperties: false,
+    required: ["vokabeln"],
+    properties: {
+      vokabeln: { type: "array", items: language === "latein" ? LATIN_ITEM : ENGLISH_ITEM },
+    },
+  };
+}
+
+export function buildPrompt(language: Language, layoutHint: string): string {
+  const lang = language === "latein" ? "Latein" : "Englisch";
+  const lines = [
+    `Du extrahierst Vokabeln (${lang}–Deutsch) aus dem Foto einer Schulbuch-Vokabelseite.`,
+    "Übernimm jede Vokabel der Seite genau einmal, in der Reihenfolge des Buchs. Erfinde nichts; unleserliche Einträge lässt du weg.",
+    "Bedeutungen sind die deutschen Übersetzungen. Beispielsätze, Wendungen und Erläuterungen gehören ausschließlich in 'beispiel'.",
+  ];
+  if (language === "latein") {
+    lines.push(
+      "Substantive: voller Genitiv Singular (Abkürzungen wie '-ī' ausschreiben) und Genus m/f/n.",
+      "Verben: Stammformen ohne das Lemma selbst, kommagetrennt. Längenzeichen wie im Buch übernehmen.",
+    );
+  } else {
+    lines.push("Unregelmäßige Verben: Simple Past und Past Participle angeben; alternative Formen mit '/' trennen.");
+  }
+  if (layoutHint.trim()) lines.push(`Seitenlayout dieses Schulbuchs: ${layoutHint.trim()}`);
+  return lines.join("\n");
+}
+
+interface LatinItem {
+  latein: string;
+  bedeutungen: string[];
+  wortart: string;
+  stammformen: string | null;
+  genitiv: string | null;
+  genus: string | null;
+  beispiel: string | null;
+}
+
+interface EnglishItem {
+  englisch: string;
+  bedeutungen: string[];
+  wortart: string;
+  unregelmaessig: boolean;
+  simple_past: string | null;
+  past_participle: string | null;
+  beispiel: string | null;
+}
+
+export function mapItems(language: Language, items: unknown[]): { drafts: VocabDraft[]; skipped: string[] } {
+  const drafts: VocabDraft[] = [];
+  const skipped: string[] = [];
+  for (const item of items) {
+    const raw =
+      language === "latein"
+        ? (() => {
+            const i = item as LatinItem;
+            return {
+              term: i.latein,
+              meanings: i.bedeutungen,
+              wordType: i.wortart,
+              stemForms: i.wortart === "verb" ? i.stammformen : null,
+              genitive: i.wortart === "substantiv" ? i.genitiv : null,
+              genus: i.wortart === "substantiv" ? i.genus : null,
+              example: i.beispiel,
+            };
+          })()
+        : (() => {
+            const i = item as EnglishItem;
+            return {
+              term: i.englisch,
+              meanings: i.bedeutungen,
+              wordType: i.wortart,
+              irregular: i.unregelmaessig,
+              simplePast: i.unregelmaessig ? i.simple_past : null,
+              pastParticiple: i.unregelmaessig ? i.past_participle : null,
+              example: i.beispiel,
+            };
+          })();
+    const parsed = parseVocabDraft(raw);
+    if (parsed.ok) drafts.push(parsed.value);
+    else skipped.push(parsed.error);
+  }
+  return { drafts, skipped };
+}
+
+export interface ExtractOptions {
+  image: Uint8Array;
+  mimeType: string;
+  language: Language;
+  layoutHint: string;
+  apiKey: string | undefined;
+  model?: string;
+  fetchImpl?: typeof fetch;
+}
+
+export async function extractVocabsFromImage(opts: ExtractOptions): Promise<{ drafts: VocabDraft[]; skipped: string[] }> {
+  if (!opts.apiKey) throw new PhotoImportError("Foto-Import ist nicht eingerichtet (OPENAI_API_KEY fehlt).", 503);
+
+  const dataUrl = `data:${opts.mimeType};base64,${Buffer.from(opts.image).toString("base64")}`;
+  const body = {
+    model: opts.model || DEFAULT_OPENAI_MODEL,
+    messages: [
+      { role: "system", content: buildPrompt(opts.language, opts.layoutHint) },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "Extrahiere alle Vokabeln dieser Seite." },
+          { type: "image_url", image_url: { url: dataUrl, detail: "high" } },
+        ],
+      },
+    ],
+    response_format: {
+      type: "json_schema",
+      json_schema: { name: "vokabeln", strict: true, schema: buildSchema(opts.language) },
+    },
+  };
+
+  let res: Response;
+  try {
+    res = await (opts.fetchImpl ?? fetch)(OPENAI_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${opts.apiKey}` },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(OPENAI_TIMEOUT_MS),
+    });
+  } catch (error) {
+    const timeout = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+    throw new PhotoImportError(timeout ? "Die Texterkennung hat zu lange gedauert." : "OpenAI ist nicht erreichbar.", 502);
+  }
+
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    console.error("OpenAI error", res.status, detail.slice(0, 500));
+    throw new PhotoImportError(`Texterkennung fehlgeschlagen (OpenAI ${res.status}).`, 502);
+  }
+
+  const json = (await res.json()) as { choices?: { message?: { content?: string | null; refusal?: string | null } }[] };
+  const message = json.choices?.[0]?.message;
+  if (message?.refusal) throw new PhotoImportError(`Texterkennung abgelehnt: ${message.refusal}`, 502);
+
+  let parsed: { vokabeln?: unknown };
+  try {
+    parsed = JSON.parse(message?.content ?? "");
+  } catch {
+    throw new PhotoImportError("Antwort der Texterkennung war kein gültiges JSON.", 502);
+  }
+  if (!Array.isArray(parsed.vokabeln)) throw new PhotoImportError("Antwort der Texterkennung hat kein Feld 'vokabeln'.", 502);
+
+  return mapItems(opts.language, parsed.vokabeln);
+}

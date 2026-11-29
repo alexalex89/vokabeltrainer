@@ -1,0 +1,72 @@
+generator client {
+  provider = "prisma-client"
+  output   = "./generated/prisma/client"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+/// Ein Schulbuch gehört zu genau einer Sprache. layoutHint beschreibt den Spaltenaufbau
+/// der Vokabelseiten und wird beim Foto-Import in den Prompt übernommen.
+model Textbook {
+  id         String   @id @default(cuid())
+  name       String
+  language   String /// "latein" | "englisch"
+  layoutHint String   @default("")
+  createdAt  DateTime @default(now())
+  lessons    Lesson[]
+}
+
+model Lesson {
+  id         String   @id @default(cuid())
+  textbookId String
+  textbook   Textbook @relation(fields: [textbookId], references: [id], onDelete: Cascade)
+  name       String
+  position   Int      @default(0)
+  createdAt  DateTime @default(now())
+  vocabs     Vocab[]
+
+  @@index([textbookId])
+}
+
+model Vocab {
+  id             String    @id @default(cuid())
+  lessonId       String
+  lesson         Lesson    @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  /// Latein-Lemma bzw. englisches Wort (Alternativen mit "/" oder ";").
+  term           String
+  /// Deutsche Bedeutungen als String-Array.
+  meanings       Json      @default("[]")
+  wordType       String    @default("other") /// "verb" | "noun" | "other"
+  /// Latein-Verb: Stammformen ohne den angezeigten Begriff, kommagetrennt.
+  stemForms      String?
+  genitive       String?
+  genus          String? /// "m" | "f" | "n"
+  irregular      Boolean   @default(false)
+  simplePast     String?
+  pastParticiple String?
+  example        String?
+  box            Int       @default(1)
+  correctCount   Int       @default(0)
+  wrongCount     Int       @default(0)
+  lastAskedAt    DateTime?
+  position       Int       @default(0)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  attempts       Attempt[]
+
+  @@index([lessonId])
+}
+
+model Attempt {
+  id        String   @id @default(cuid())
+  vocabId   String
+  vocab     Vocab    @relation(fields: [vocabId], references: [id], onDelete: Cascade)
+  mode      String /// "leitner" | "test" | "errors"
+  correct   Boolean
+  createdAt DateTime @default(now())
+
+  @@index([vocabId, createdAt])
+  @@index([createdAt])
+}
