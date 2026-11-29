@@ -81,6 +81,11 @@ to go;gehen;verb;;;;ja;went;gone;
 
 `wortart`: `verb`, `substantiv` oder `sonstige`. Mehrere Bedeutungen trennst du mit Komma.
 
+Sammel-Export: In der Verwaltung lassen sich Lektionen, auch aus mehreren Büchern, markieren und mit
+„CSV exportieren“ als eine Datei herunterladen (höchstens 200 Lektionen). Vorne stehen dann die Spalten
+`buch` und `lektion`, danach folgt das obige Format. Der CSV-Import ignoriert diese beiden Spalten; alle
+Zeilen landen in der Lektion, in die importiert wird.
+
 ## Betrieb
 
 Docker-Image: `ghcr.io/alexalex89/vokabeltrainer:latest` (amd64 und arm64).

@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api, jsonInit } from "@/lib/client";
-import { LANGUAGES, LANGUAGE_LABELS, type Language } from "@/lib/types";
+import { LANGUAGES, LANGUAGE_LABELS, MAX_BULK_LESSONS, type Language } from "@/lib/types";
 
 interface Lesson {
   id: string;
@@ -31,12 +31,23 @@ export function AdminHome() {
   const [language, setLanguage] = useState<Language>("latein");
   const [layoutHint, setLayoutHint] = useState("");
 
+  const [selected, setSelected] = useState<string[]>([]);
+
   const load = useCallback(() => {
     api<Textbook[]>("/api/textbooks")
-      .then(setTextbooks)
+      .then((tbs) => {
+        setTextbooks(tbs);
+        // Markierungen gelöschter Lektionen verwerfen
+        const existing = new Set(tbs.flatMap((tb) => tb.lessons.map((l) => l.id)));
+        setSelected((sel) => sel.filter((id) => existing.has(id)));
+      })
       .catch((e: Error) => setError(e.message));
   }, []);
+
   useEffect(load, [load]);
+
+  const select = (ids: string[], on: boolean) =>
+    setSelected((sel) => (on ? [...sel, ...ids.filter((id) => !sel.includes(id))] : sel.filter((id) => !ids.includes(id))));
 
   async function run(action: () => Promise<unknown>) {
     setError(null);
@@ -62,8 +73,10 @@ export function AdminHome() {
       <h1 className="text-xl font-semibold">Vokabeln verwalten</h1>
       {error && <p className="text-destructive">{error}</p>}
 
+      {textbooks && textbooks.some((tb) => tb.lessons.length > 0) && <BulkExportBar selected={selected} />}
+
       {textbooks?.map((tb) => (
-        <TextbookCard key={tb.id} textbook={tb} run={run} />
+        <TextbookCard key={tb.id} textbook={tb} run={run} selected={selected} select={select} />
       ))}
 
       <Card>
@@ -91,7 +104,40 @@ export function AdminHome() {
   );
 }
 
-function TextbookCard({ textbook, run }: { textbook: Textbook; run: (a: () => Promise<unknown>) => Promise<void> }) {
+/** Sammel-Export (ALE-88): markierte Lektionen aller Bücher als eine CSV. */
+function BulkExportBar({ selected }: { selected: string[] }) {
+  const tooMany = selected.length > MAX_BULK_LESSONS;
+  const href = `/api/export/csv?${selected.map((id) => `lesson=${encodeURIComponent(id)}`).join("&")}`;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <span className="text-sm text-muted-foreground">{selected.length} markiert</span>
+      {selected.length > 0 && !tooMany ? (
+        <Button asChild variant="secondary">
+          <a href={href}>CSV exportieren</a>
+        </Button>
+      ) : (
+        <Button variant="secondary" disabled>
+          CSV exportieren
+        </Button>
+      )}
+      {tooMany && <span className="text-sm text-destructive">Bitte höchstens {MAX_BULK_LESSONS} Lektionen markieren.</span>}
+    </div>
+  );
+}
+
+function TextbookCard({
+  textbook,
+  run,
+  selected,
+  select,
+}: {
+  textbook: Textbook;
+  run: (a: () => Promise<unknown>) => Promise<void>;
+  selected: string[];
+  select: (ids: string[], on: boolean) => void;
+}) {
+  const lessonIds = textbook.lessons.map((l) => l.id);
+  const allSelected = lessonIds.length > 0 && lessonIds.every((id) => selected.includes(id));
   const [lessonName, setLessonName] = useState("");
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(textbook.name);
@@ -141,12 +187,28 @@ function TextbookCard({ textbook, run }: { textbook: Textbook; run: (a: () => Pr
           </form>
         )}
 
+        {lessonIds.length > 0 && (
+          <Button variant="ghost" size="sm" onClick={() => select(lessonIds, !allSelected)}>
+            {allSelected ? "Keine markieren" : "Alle markieren"}
+          </Button>
+        )}
+
         <ul className="divide-y">
           {textbook.lessons.map((l) => (
-            <li key={l.id} className="flex items-center justify-between gap-2 py-2">
-              <Link href={`/admin/lektion/${l.id}`} className="underline-offset-2 hover:underline">
-                {l.name}
-              </Link>
+            <li key={l.id} className="flex flex-wrap items-center justify-between gap-x-2 py-1">
+              {/* Basis 12rem: auf schmalen Bildschirmen rutschen Anzahl und Knöpfe in die nächste Zeile, der Name bleibt lesbar */}
+              <label className="flex min-h-11 min-w-0 grow basis-48 items-center gap-3">
+                <input
+                  type="checkbox"
+                  className="size-5 shrink-0 accent-primary"
+                  aria-label={`${l.name} markieren`}
+                  checked={selected.includes(l.id)}
+                  onChange={(e) => select([l.id], e.target.checked)}
+                />
+                <Link href={`/admin/lektion/${l.id}`} className="min-w-0 break-words underline-offset-2 hover:underline">
+                  {l.name}
+                </Link>
+              </label>
               <span className="flex items-center gap-1 text-sm text-muted-foreground">
                 {l._count.vocabs} Vokabeln
                 <Button

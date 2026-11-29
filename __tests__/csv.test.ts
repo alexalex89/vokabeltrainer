@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseCsv, importCsv, exportCsv, CSV_COLUMNS } from "@/lib/csv";
+import { parseCsv, importCsv, exportCsv, exportBulkCsv, CSV_COLUMNS, BULK_CSV_COLUMNS } from "@/lib/csv";
 import { parseVocabDraft, splitMeanings } from "@/lib/vocab-input";
 import { toEditable, toPayload } from "@/components/admin/vocab-fields";
 import type { VocabDraft } from "@/lib/types";
@@ -158,5 +158,50 @@ describe("parseVocabDraft", () => {
   it("rejects non-object input", () => {
     expect(parseVocabDraft(null).ok).toBe(false);
     expect(parseVocabDraft("x").ok).toBe(false);
+  });
+});
+
+describe("exportBulkCsv (ALE-88)", () => {
+  const draft = (term: string, over: Partial<VocabDraft> = {}): VocabDraft => ({
+    term,
+    meanings: ["x"],
+    wordType: "other",
+    stemForms: null,
+    genitive: null,
+    genus: null,
+    irregular: false,
+    simplePast: null,
+    pastParticiple: null,
+    example: null,
+    ...over,
+  });
+
+  it("puts buch and lektion in front of the known columns", () => {
+    expect(BULK_CSV_COLUMNS).toEqual(["buch", "lektion", ...CSV_COLUMNS]);
+    const out = exportBulkCsv([
+      { book: "Latein", lesson: "Wortschatz 1", vocab: draft("et", { meanings: ["und", "auch"] }) },
+      { book: "Latein", lesson: "Wortschatz 2", vocab: draft("monēre", { wordType: "verb", stemForms: "moneō" }) },
+    ]);
+    expect(out).toBe(
+      "\uFEFF" +
+        ["buch;lektion;" + CSV_COLUMNS.join(";"), "Latein;Wortschatz 1;et;und, auch;sonstige;;;;;;;", "Latein;Wortschatz 2;monēre;x;verb;moneō;;;;;;"].join("\r\n") +
+        "\r\n",
+    );
+  });
+
+  it("quotes book and lesson names with delimiters or quotes", () => {
+    const out = exportBulkCsv([{ book: 'Buch "A"', lesson: "Lektion 1; Rom", vocab: draft("et") }]);
+    expect(out.split("\r\n")[1].startsWith('"Buch ""A""";"Lektion 1; Rom";et;')).toBe(true);
+  });
+
+  it("stays importable: the extra columns are ignored", () => {
+    const vocab = draft("servus", { meanings: ["Sklave", "Diener"], wordType: "noun", genus: "m", example: "Servus venit." });
+    const { drafts, errors } = importCsv(exportBulkCsv([{ book: "B", lesson: "L", vocab }]));
+    expect(errors).toEqual([]);
+    expect(drafts).toEqual([vocab]);
+  });
+
+  it("only exports the header without rows", () => {
+    expect(exportBulkCsv([])).toBe("\uFEFFbuch;lektion;" + CSV_COLUMNS.join(";") + "\r\n");
   });
 });
