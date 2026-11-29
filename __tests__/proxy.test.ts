@@ -24,7 +24,7 @@ function apiRoutePaths(): string[] {
 
 /** API-Pfade, die Lernen, Statistik und Startseite aufrufen (ohne Query), aus dem Quelltext gelesen. */
 function learnerApiCalls(): string[] {
-  const dirs = ["components/home", "components/practice", "components/stats", "app/lernen", "app/statistik"];
+  const dirs = ["components/home", "components/practice", "components/stats", "components/design", "app/lernen", "app/statistik"];
   const files = [path.resolve(__dirname, "../app/page.tsx")];
   for (const d of dirs) {
     const abs = path.resolve(__dirname, "..", d);
@@ -57,13 +57,13 @@ describe("proxy (ALE-90)", () => {
 
   it("allowlists only existing routes, and the learning pages need nothing else", () => {
     for (const p of LEARNING_API_PATHS) expect(routes).toContain(p);
-    expect([...LEARNING_API_PATHS].sort()).toEqual(["/api/health", "/api/overview", "/api/practice", "/api/practice/answer", "/api/stats"]);
+    expect([...LEARNING_API_PATHS].sort()).toEqual(["/api/design", "/api/health", "/api/overview", "/api/practice", "/api/practice/answer", "/api/stats"]);
     expect(adminRoutes.length).toBeGreaterThan(0);
   });
 
   it("covers every API call of the learning and statistics pages", () => {
     const calls = learnerApiCalls();
-    expect(calls).toEqual(["/api/overview", "/api/practice", "/api/practice/answer", "/api/stats"]);
+    expect(calls).toEqual(["/api/design", "/api/overview", "/api/practice", "/api/practice/answer", "/api/stats"]);
     for (const c of calls) expect(LEARNING_API_PATHS).toContain(c);
   });
 
@@ -85,6 +85,9 @@ describe("proxy (ALE-90)", () => {
       expect(passed(call(route, "GET", "Vokabeln")), route).toBe(true);
     }
     expect(passed(call("/api/practice/answer", "POST", "Vokabeln"))).toBe(true);
+    // Design wählen dürfen alle (ALE-89), es gibt keine Rechte
+    expect(passed(call("/api/design", "PUT", "Vokabeln"))).toBe(true);
+    expect(passed(call("/api/design", "PUT"))).toBe(true);
   });
 
   it("lets admins use everything", () => {

@@ -2,9 +2,12 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { Flame } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ErrorMessage } from "@/components/error-message";
+import { useDesign } from "@/components/design/design-provider";
+import { DesignSettings } from "@/components/design/design-settings";
 import { api } from "@/lib/client";
 import type { Streak } from "@/lib/stats";
 import { LANGUAGES, LANGUAGE_LABELS, type Language } from "@/lib/types";
@@ -29,6 +32,7 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
   const [error, setError] = useState<Error | null>(null);
   const [leitnerLesson, setLeitnerLesson] = useState("");
   const [testLesson, setTestLesson] = useState("");
+  const { design } = useDesign();
 
   useEffect(() => {
     let cancelled = false;
@@ -53,7 +57,16 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
     <div className="space-y-6">
       <div className="flex gap-2" role="tablist">
         {LANGUAGES.map((l) => (
-          <Button key={l} role="tab" className="h-11 md:h-9" aria-selected={language === l} variant={language === l ? "default" : "outline"} onClick={() => setLanguage(l)}>
+          <Button
+            key={l}
+            role="tab"
+            data-language={l}
+            // Bunt: jede Sprache in ihrer Akzentfarbe, die gewählte gefüllt
+            className="h-11 md:h-9 bunt:border-2 bunt:border-(--lang) bunt:text-(color:--lang) bunt:aria-selected:bg-(--lang) bunt:aria-selected:text-white bunt:aria-[selected=false]:hover:text-(color:--lang)"
+            aria-selected={language === l}
+            variant={language === l ? "default" : "outline"}
+            onClick={() => setLanguage(l)}
+          >
             {LANGUAGE_LABELS[l]}
           </Button>
         ))}
@@ -61,7 +74,9 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
 
       {error && <ErrorMessage error={error} />}
 
-      {overview && (overview.streak.current > 0 || overview.streak.longest > 0) && (
+      {overview && (overview.streak.current > 0 || overview.streak.longest > 0) && design === "bunt" && <BuntStreak streak={overview.streak} />}
+
+      {overview && (overview.streak.current > 0 || overview.streak.longest > 0) && design !== "bunt" && (
         <p className="text-sm" data-testid="home-streak">
           {overview.streak.current > 0 ? (
             <>
@@ -164,6 +179,31 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
           </Card>
         </>
       )}
+
+      <DesignSettings />
+    </div>
+  );
+}
+
+/** Lernserie im Design „Bunt“: groß und mit Flamme, damit sie motiviert (ALE-89). */
+function BuntStreak({ streak }: { streak: Streak }) {
+  const active = streak.current > 0;
+  return (
+    <div className="flex items-center gap-3 rounded-xl border bg-card px-4 py-3 shadow-sm" data-testid="home-streak">
+      <Flame aria-hidden className={cn("size-8 shrink-0", active ? "text-(color:--lang-latein)" : "text-muted-foreground")} />
+      <div className="min-w-0 flex-1">
+        {active ? (
+          <>
+            <div className="text-xl font-semibold">{streak.current === 1 ? "1 Tag Lernserie" : `${streak.current} Tage Lernserie`}</div>
+            <div className="text-sm text-muted-foreground">{streak.practicedToday ? "Heute schon geübt – stark!" : "Damit sie hält: heute noch üben!"}</div>
+          </>
+        ) : (
+          <div className="font-medium">Heute üben, um eine neue Lernserie zu starten.</div>
+        )}
+      </div>
+      <Link href="/statistik" className="inline-flex min-h-11 shrink-0 items-center text-sm text-muted-foreground underline">
+        Statistik
+      </Link>
     </div>
   );
 }
