@@ -48,6 +48,9 @@ describe("StatsView", () => {
     expect(screen.getAllByText("29.11.").length).toBeGreaterThan(0);
     expect(screen.getAllByText("28.11.").length).toBeGreaterThan(0);
 
+    const boxRows = within(screen.getByTestId("box-table")).getAllByRole("row");
+    expect(boxRows[2]).toHaveTextContent("29.11.111");
+
     const rows = within(screen.getByTestId("lesson-table")).getAllByRole("row");
     expect(rows[1]).toHaveTextContent("Lektion 1");
     expect(rows[1]).toHaveTextContent("75 %");
@@ -67,6 +70,21 @@ describe("StatsView", () => {
 
     fireEvent.change(screen.getByLabelText("Zeitraum"), { target: { value: "90" } });
     await waitFor(() => expect(fetchMock.mock.calls.at(-1)?.[0]).toBe("/api/stats?language=latein&days=90&lessonId=l2"));
+  });
+
+  it("drops stale numbers on error and offers to reset the lesson filter", async () => {
+    render(<StatsView />);
+    await screen.findByTestId("streak-current");
+    fetchMock.mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ error: "Not found" }), { status: 404 })));
+    fireEvent.change(screen.getByLabelText("Lektion"), { target: { value: "l1" } });
+
+    expect(await screen.findByText("Not found")).toBeInTheDocument();
+    expect(screen.queryByTestId("streak-current")).not.toBeInTheDocument();
+
+    fetchMock.mockImplementation(() => Promise.resolve(json(stats())));
+    fireEvent.click(screen.getByText("Alle Lektionen anzeigen"));
+    expect(await screen.findByTestId("streak-current")).toBeInTheDocument();
+    expect(fetchMock.mock.calls.at(-1)?.[0]).toBe("/api/stats?language=latein&days=30");
   });
 
   it("resets the lesson filter when switching the language", async () => {

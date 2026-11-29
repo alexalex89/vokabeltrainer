@@ -46,13 +46,20 @@ export function StatsView() {
         setStats(s);
         setError(null);
       })
-      .catch((e: Error) => !cancelled && setError(e.message));
+      .catch((e: Error) => {
+        if (cancelled) return;
+        // keine Zahlen eines anderen Filters neben der Fehlermeldung stehen lassen
+        setStats(null);
+        setError(e.message);
+      });
     return () => {
       cancelled = true;
     };
   }, [language, lessonId, days]);
 
   const switchLanguage = (l: Language) => {
+    if (l === language) return;
+    setStats(null);
     setLanguage(l);
     setLessonId("");
   };
@@ -67,7 +74,16 @@ export function StatsView() {
         ))}
       </div>
 
-      {error && <p className="text-destructive">{error}</p>}
+      {error && (
+        <div className="space-y-2">
+          <p className="text-destructive">{error}</p>
+          {lessonId && (
+            <Button variant="outline" onClick={() => setLessonId("")}>
+              Alle Lektionen anzeigen
+            </Button>
+          )}
+        </div>
+      )}
 
       {stats && (
         <>
@@ -257,6 +273,31 @@ function BoxChart({ days }: { days: Stats["days"] }) {
             Heute: {last.boxes.map((n, i) => `Fach ${i + 1}: ${n}`).join(" · ")}
           </p>
         )}
+        <details className="mt-3 text-sm">
+          <summary className="cursor-pointer text-muted-foreground">Als Tabelle</summary>
+          <table className="mt-2 w-full text-left" data-testid="box-table">
+            <thead className="text-muted-foreground">
+              <tr>
+                <th className="font-normal">Tag</th>
+                {BOX_COLORS.map((_, i) => (
+                  <th key={i} className="font-normal">
+                    Fach {i + 1}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {days.map((d) => (
+                <tr key={d.day}>
+                  <td>{formatDay(d.day)}</td>
+                  {d.boxes.map((n, i) => (
+                    <td key={i}>{n}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
       </CardContent>
     </Card>
   );

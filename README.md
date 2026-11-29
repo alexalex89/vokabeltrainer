@@ -38,6 +38,9 @@ Fehlerliste, Statistik und Lernserie sowie Foto- und CSV-Import.
   Leitner-System nachgerechnet (Start in Fach 1).
 - Wird ein Fach in der Verwaltung direkt geändert, zeigt der Verlauf bis zur nächsten Antwort auf
   diese Vokabel noch das alte Fach. Der heutige Tag zeigt immer das aktuelle Fach.
+- Statistik und Lernserie werden bei jedem Aufruf aus allen gespeicherten Antworten berechnet. Für
+  einen Lernenden und SQLite ist das ausreichend schnell; bei sehr großer Historie wäre eine
+  Verdichtung nach Tagen der nächste Schritt.
 
 ## Bewertung
 

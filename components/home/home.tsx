@@ -60,8 +60,14 @@ export function Home() {
 
       {overview && (overview.streak.current > 0 || overview.streak.longest > 0) && (
         <p className="text-sm" data-testid="home-streak">
-          Lernserie: <span className="font-semibold">{overview.streak.current === 1 ? "1 Tag" : `${overview.streak.current} Tage`}</span>
-          {!overview.streak.practicedToday && overview.streak.current > 0 && " – heute noch üben!"}{" "}
+          {overview.streak.current > 0 ? (
+            <>
+              Lernserie: <span className="font-semibold">{overview.streak.current === 1 ? "1 Tag" : `${overview.streak.current} Tage`}</span>
+              {!overview.streak.practicedToday && " – heute noch üben!"}
+            </>
+          ) : (
+            "Heute üben, um eine neue Lernserie zu starten."
+          )}{" "}
           <Link href="/statistik" className="text-muted-foreground underline">
             Statistik
           </Link>

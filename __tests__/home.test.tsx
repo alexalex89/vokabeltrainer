@@ -31,6 +31,12 @@ describe("Home streak", () => {
     expect(screen.getByRole("link", { name: "Statistik" })).toHaveAttribute("href", "/statistik");
   });
 
+  it("invites to start a new streak after a broken one", async () => {
+    fetchMock.mockResolvedValue(json(overview({ current: 0, longest: 4, practicedToday: false })));
+    render(<Home />);
+    expect(await screen.findByTestId("home-streak")).toHaveTextContent("Heute üben, um eine neue Lernserie zu starten.");
+  });
+
   it("hides the streak line before the first practice", async () => {
     fetchMock.mockResolvedValue(json(overview({ current: 0, longest: 0, practicedToday: false }, 3)));
     render(<Home />);
