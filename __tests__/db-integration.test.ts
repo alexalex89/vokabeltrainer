@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
-import { jsonReq, makeReq, params } from "./helpers";
+import { as, jsonReq, makeReq, params } from "./helpers";
 
 /**
  * Läuft gegen eine echte SQLite-Datei mit allen Migrationen (wie `prisma migrate deploy`, in Namensreihenfolge): prüft Driver-Adapter,
@@ -76,53 +76,172 @@ describe("database integration", () => {
     const { DELETE: removeLesson } = await import("@/app/api/lessons/[id]/route");
     expect((await removeLesson(makeReq("/x"), params({ id: empty.id }))).status).toBe(204);
 
+    // ALE-91: neue Lektionen sind gesperrt, bis ein Admin sie freischaltet
     const { GET: practice } = await import("@/app/api/practice/route");
-    const { cards } = await (await practice(makeReq("/api/practice?language=latein"))).json();
+    expect(await (await practice(makeReq("/api/practice?language=latein", as("user-a")))).json()).toEqual({ cards: [] });
+    const { PUT: updateLesson } = await import("@/app/api/lessons/[id]/route");
+    expect((await updateLesson(jsonReq("/x", "PUT", { releasedToAll: true }), params({ id: lesson.id }))).status).toBe(200);
+
+    const { cards } = await (await practice(makeReq("/api/practice?language=latein", as("user-a")))).json();
     expect(cards).toHaveLength(2);
-    expect(await (await practice(makeReq("/api/practice?language=englisch"))).json()).toEqual({ cards: [] });
+    expect(await (await practice(makeReq("/api/practice?language=englisch", as("user-a")))).json()).toEqual({ cards: [] });
 
     const { POST: answer } = await import("@/app/api/practice/answer/route");
     const servus = vocabs[0];
     const r = await (
-      await answer(jsonReq("/x", "POST", { vocabId: servus.id, mode: "leitner", answers: { meaning: "diener", genitive: "servi", genus: "m" } }))
+      await answer(
+        jsonReq("/x", "POST", { vocabId: servus.id, mode: "leitner", answers: { meaning: "diener", genitive: "servi", genus: "m" } }, as("user-a")),
+      )
     ).json();
     expect(r).toMatchObject({ correct: true, box: 2 });
-    await answer(jsonReq("/x", "POST", { vocabId: vocabs[1].id, mode: "test", answers: { meaning: "oder" } }));
+    await answer(jsonReq("/x", "POST", { vocabId: vocabs[1].id, mode: "test", answers: { meaning: "oder" } }, as("user-a")));
+    const userA = await prisma.user.findUniqueOrThrow({ where: { remoteUser: "user-a" } });
 
-    // Antwort-Log speichert das Fach nach der Antwort (Statistik "Fächer über die Zeit")
-    expect((await prisma.attempt.findMany({ orderBy: { createdAt: "asc" }, select: { mode: true, box: true } })).map((a) => [a.mode, a.box])).toEqual([
-      ["leitner", 2],
-      ["test", 1],
+    // Antwort-Log speichert das Fach nach der Antwort (Statistik "Fächer über die Zeit") und den Benutzer
+    expect(
+      (await prisma.attempt.findMany({ orderBy: { createdAt: "asc" }, select: { mode: true, box: true, userId: true } })).map((a) => [a.mode, a.box, a.userId]),
+    ).toEqual([
+      ["leitner", 2, userA.id],
+      ["test", 1, userA.id],
     ]);
 
-    const stored = await prisma.vocab.findUniqueOrThrow({ where: { id: servus.id } });
-    expect(stored).toMatchObject({ box: 2, correctCount: 1 });
+    const stored = await prisma.progress.findUniqueOrThrow({ where: { userId_vocabId: { userId: userA.id, vocabId: servus.id } } });
+    expect(stored).toMatchObject({ box: 2, correctCount: 1, wrongCount: 0 });
     expect(stored.lastAskedAt).toBeInstanceOf(Date);
+    // die alten Spalten an Vocab bleiben unberührt
+    expect(await prisma.vocab.findUniqueOrThrow({ where: { id: servus.id } })).toMatchObject({ box: 1, correctCount: 0, lastAskedAt: null });
 
     // box 2, gerade abgefragt → nicht mehr fällig; "et" bleibt in Fach 1
-    const after = await (await practice(makeReq("/api/practice?language=latein"))).json();
+    const after = await (await practice(makeReq("/api/practice?language=latein", as("user-a")))).json();
     expect(after.cards.map((c: { prompt: string }) => c.prompt)).toEqual(["et"]);
 
-    const { GET: errors } = await import("@/app/api/practice/route");
-    const errorList = await (await errors(makeReq("/api/practice?language=latein&mode=errors"))).json();
+    const errorList = await (await practice(makeReq("/api/practice?language=latein&mode=errors", as("user-a")))).json();
     expect(errorList.cards.map((c: { prompt: string }) => c.prompt)).toEqual(["et"]);
 
     const { GET: overview } = await import("@/app/api/overview/route");
-    expect(await (await overview(makeReq("/api/overview?language=latein"))).json()).toMatchObject({ total: 2, boxes: [1, 1, 0, 0, 0], due: 1, errors: 1 });
+    expect(await (await overview(makeReq("/api/overview?language=latein", as("user-a")))).json()).toMatchObject({ total: 2, boxes: [1, 1, 0, 0, 0], due: 1, errors: 1 });
 
     const { GET: stats } = await import("@/app/api/stats/route");
-    const st = await (await stats(makeReq("/api/stats?language=latein&days=7"))).json();
+    const st = await (await stats(makeReq("/api/stats?language=latein&days=7", as("user-a")))).json();
     expect(st.streak).toEqual({ current: 1, longest: 1, practicedToday: true });
     expect(st.totals).toEqual({ attempts: 2, correct: 1 });
     expect(st.days).toHaveLength(7);
     expect(st.days.at(-1)).toMatchObject({ attempts: 2, correct: 1, vocabs: 2, boxes: [1, 1, 0, 0, 0] });
     expect(st.lessons).toEqual([expect.objectContaining({ id: lesson.id, count: 2, boxes: [1, 1, 0, 0, 0], attempts: 2, correct: 1 })]);
-    expect((await stats(makeReq(`/api/stats?language=englisch&lessonId=${lesson.id}`))).status).toBe(404);
+    expect((await stats(makeReq(`/api/stats?language=englisch&lessonId=${lesson.id}`, as("user-a")))).status).toBe(404);
+
+    // Ein zweiter Benutzer sieht nichts vom Lernstand des ersten
+    expect(await (await overview(makeReq("/api/overview?language=latein", as("user-b")))).json()).toMatchObject({
+      total: 2,
+      boxes: [2, 0, 0, 0, 0],
+      due: 2,
+      errors: 0,
+      streak: { current: 0, longest: 0, practicedToday: false },
+    });
+    expect((await (await stats(makeReq("/api/stats?language=latein&days=7", as("user-b")))).json()).totals).toEqual({ attempts: 0, correct: 0 });
+
+    // Ohne Pangolin-Benutzer: Meldung, keine Daten
+    const users = await prisma.user.count();
+    const anonymous = await answer(jsonReq("/x", "POST", { vocabId: servus.id, mode: "leitner", answers: {} }));
+    expect(anonymous.status).toBe(403);
+    expect(await prisma.user.count()).toBe(users);
+    expect(await prisma.attempt.count()).toBe(2);
 
     const { DELETE: removeTextbook } = await import("@/app/api/textbooks/[id]/route");
     expect((await removeTextbook(makeReq("/x"), params({ id: tb.id }))).status).toBe(204);
     expect(await prisma.lesson.count()).toBe(0);
     expect(await prisma.vocab.count()).toBe(0);
     expect(await prisma.attempt.count()).toBe(0);
+    expect(await prisma.progress.count()).toBe(0);
+  });
+
+  it("ALE-91: releases per lesson and user, admin view, reset and legacy assignment", async () => {
+    const tb = await prisma.textbook.create({ data: { name: "Buch", language: "latein" } });
+    const open = await prisma.lesson.create({ data: { textbookId: tb.id, name: "Frei", releasedToAll: true } });
+    const locked = await prisma.lesson.create({ data: { textbookId: tb.id, name: "Gesperrt" } });
+    expect(locked.releasedToAll).toBe(false);
+    const v1 = await prisma.vocab.create({ data: { lessonId: open.id, term: "et", meanings: ["und"] } });
+    const v2 = await prisma.vocab.create({ data: { lessonId: locked.id, term: "sed", meanings: ["aber"] } });
+
+    const { GET: overview } = await import("@/app/api/overview/route");
+    const { GET: practice } = await import("@/app/api/practice/route");
+    const { POST: answer } = await import("@/app/api/practice/answer/route");
+    const lessonNames = async (init: { headers: Record<string, string> }) =>
+      (await (await overview(makeReq("/api/overview?language=latein", init))).json()).lessons.map((l: { name: string }) => l.name);
+
+    // Lernende sehen nur Freigegebenes, Admins alles
+    expect(await lessonNames(as("user-c"))).toEqual(["Frei"]);
+    expect(await lessonNames(as("user-admin", "Admin"))).toEqual(["Frei", "Gesperrt"]);
+    expect((await practice(makeReq(`/api/practice?language=latein&mode=test&lessonId=${locked.id}`, as("user-c")))).status).toBe(404);
+    const hidden = await answer(jsonReq("/x", "POST", { vocabId: v2.id, mode: "leitner", answers: { meaning: "aber" } }, as("user-c")));
+    expect(hidden.status).toBe(404);
+    expect((await hidden.json()).details).toMatch(/nicht mehr verfügbar/);
+
+    // Einzelfreigabe
+    const userC = await prisma.user.findUniqueOrThrow({ where: { remoteUser: "user-c" } });
+    const { PUT: release, DELETE: revoke } = await import("@/app/api/lessons/[id]/releases/[userId]/route");
+    expect((await release(makeReq("/x", { method: "PUT" }), params({ id: locked.id, userId: userC.id }))).status).toBe(204);
+    expect(await lessonNames(as("user-c"))).toEqual(["Frei", "Gesperrt"]);
+    expect(await lessonNames(as("user-d"))).toEqual(["Frei"]);
+    const ok = await answer(jsonReq("/x", "POST", { vocabId: v2.id, mode: "leitner", answers: { meaning: "aber" } }, as("user-c")));
+    expect(await ok.json()).toMatchObject({ correct: true, box: 2 });
+
+    // Entzug: unsichtbar, Lernstand bleibt
+    expect((await revoke(makeReq("/x", { method: "DELETE" }), params({ id: locked.id, userId: userC.id }))).status).toBe(204);
+    expect(await lessonNames(as("user-c"))).toEqual(["Frei"]);
+    const { GET: stats } = await import("@/app/api/stats/route");
+    const st = await (await stats(makeReq("/api/stats?language=latein", as("user-c")))).json();
+    expect(st.lessons.map((l: { name: string }) => l.name)).toEqual(["Frei"]);
+    expect(st.totals).toEqual({ attempts: 0, correct: 0 });
+    expect(st.streak.practicedToday).toBe(true); // Lernserie zählt alle eigenen Antworten
+    expect(await prisma.progress.findUnique({ where: { userId_vocabId: { userId: userC.id, vocabId: v2.id } } })).toMatchObject({ box: 2 });
+
+    // Admin-Statistik eines Benutzers: alle Lektionen, nur seine Daten
+    const { GET: userStats } = await import("@/app/api/users/[id]/stats/route");
+    const adminView = await (await userStats(makeReq("/api/users/x/stats?language=latein"), params({ id: userC.id }))).json();
+    expect(adminView.lessons.map((l: { name: string; attempts: number }) => [l.name, l.attempts])).toEqual([
+      ["Frei", 0],
+      ["Gesperrt", 1],
+    ]);
+
+    // Liste: fällig je nach Sichtbarkeit, Admin über alle Lektionen
+    const { GET: listUsers } = await import("@/app/api/users/route");
+    const list = await (await listUsers()).json();
+    const byName = new Map(list.map((u: { remoteUser: string }) => [u.remoteUser, u]));
+    expect(byName.get("user-c")).toMatchObject({ vocabs: 1, due: 1, hasProgress: true, legacy: false });
+    expect(byName.get("user-admin")).toMatchObject({ vocabs: 2, due: 2, hasProgress: false, isAdmin: true });
+
+    // Platzhalter zuordnen: nicht an Benutzer mit eigenem Stand, sonst verschieben
+    await prisma.user.create({ data: { id: "legacy", remoteUser: null, displayName: "Bisheriger Lernstand" } });
+    await prisma.progress.create({ data: { userId: "legacy", vocabId: v1.id, box: 4, correctCount: 3 } });
+    await prisma.attempt.create({ data: { userId: "legacy", vocabId: v1.id, mode: "leitner", correct: true, box: 4 } });
+    const { POST: assign } = await import("@/app/api/users/[id]/legacy/route");
+    expect((await assign(makeReq("/x", { method: "POST" }), params({ id: userC.id }))).status).toBe(409);
+    const userD = await prisma.user.findUniqueOrThrow({ where: { remoteUser: "user-d" } });
+    expect((await assign(makeReq("/x", { method: "POST" }), params({ id: userD.id }))).status).toBe(204);
+    expect(await prisma.user.findUnique({ where: { id: "legacy" } })).toBeNull();
+    expect(await (await overview(makeReq("/api/overview?language=latein", as("user-d")))).json()).toMatchObject({ boxes: [0, 0, 0, 1, 0] });
+    expect((await assign(makeReq("/x", { method: "POST" }), params({ id: userD.id }))).status).toBe(404);
+
+    // Zurücksetzen eines Benutzers: nur sein Stand, Freigaben bleiben
+    await release(makeReq("/x", { method: "PUT" }), params({ id: locked.id, userId: userC.id }));
+    const { DELETE: resetUser } = await import("@/app/api/users/[id]/progress/route");
+    expect((await resetUser(makeReq("/x"), params({ id: userC.id }))).status).toBe(204);
+    expect(await prisma.progress.count({ where: { userId: userC.id } })).toBe(0);
+    expect(await prisma.attempt.count({ where: { userId: userC.id } })).toBe(0);
+    expect(await prisma.progress.count({ where: { userId: userD.id } })).toBe(1);
+    expect(await prisma.lessonRelease.count({ where: { userId: userC.id } })).toBe(1);
+
+    // Vokabel löschen kaskadiert in den Lernstand
+    await prisma.vocab.delete({ where: { id: v1.id } });
+    expect(await prisma.progress.count()).toBe(0);
+
+    // Alle zurücksetzen
+    await prisma.progress.create({ data: { userId: userD.id, vocabId: v2.id } });
+    const { DELETE: resetAll } = await import("@/app/api/users/progress/route");
+    expect((await resetAll()).status).toBe(204);
+    expect(await prisma.progress.count()).toBe(0);
+    expect(await prisma.attempt.count()).toBe(0);
+    expect(await prisma.user.count({ where: { remoteUser: { not: null } } })).toBeGreaterThan(0);
   });
 });

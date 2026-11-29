@@ -6,11 +6,16 @@ import { headers } from "next/headers";
  * `Remote-*`-Header entfernt Pangolin vorher. Der Header ist deshalb nur vertrauenswürdig, solange
  * die App ausschließlich über Pangolin erreichbar ist (siehe README, Abschnitt Anmeldung).
  *
- * Verwalten darf nur die Rolle "Admin". Alle anderen, auch ohne Rolle, dürfen lernen und die Statistik sehen.
+ * Verwalten darf nur die Rolle "Admin". Lernen und die Statistik brauchen einen Pangolin-Benutzer (`Remote-User`,
+ * ALE-91): Jeder hat seinen eigenen Lernstand; ohne Benutzer (PIN, Passwort, Freigabelink) gibt es nur eine Meldung.
  * Die API schützt `proxy.ts`. Mutationen laufen nur über `/api`; eine Server Action oder andere Mutation
  * außerhalb von `/api` läuft nicht durch den Proxy und muss `canManage` selbst prüfen.
  */
 export const REMOTE_ROLE_HEADER = "remote-role";
+/** Pangolin-Benutzer (ALE-91): Schlüssel für den eigenen Lernstand. Fehlt bei PIN, Passwort und Freigabelink. */
+export const REMOTE_USER_HEADER = "remote-user";
+export const REMOTE_NAME_HEADER = "remote-name";
+const MAX_REMOTE_USER_LENGTH = 200;
 const ADMIN_ROLE = "admin";
 
 export function isAdminRole(value: string | null): boolean {
@@ -25,4 +30,31 @@ export function canManage(requestHeaders: Headers): boolean {
 /** Für Server-Komponenten: darf die aktuelle Anfrage verwalten? */
 export async function canManageRequest(): Promise<boolean> {
   return canManage(await headers());
+}
+
+/**
+ * Node liest Header-Bytes als latin1. Pangolin schickt UTF-8, ein "ü" käme sonst als "Ã¼" an. Ergibt die
+ * Umdeutung kein gültiges UTF-8 (Ersatzzeichen), bleibt der Wert unverändert.
+ */
+export function decodeHeader(value: string): string {
+  if (!/[\u0080-\u00ff]/.test(value) || /[^\u0000-\u00ff]/.test(value)) return value;
+  const decoded = Buffer.from(value, "latin1").toString("utf8");
+  return decoded.includes("\uFFFD") ? value : decoded;
+}
+
+function headerValue(requestHeaders: Headers, name: string): string | null {
+  const raw = requestHeaders.get(name);
+  const value = raw === null ? "" : decodeHeader(raw).trim();
+  return value ? value : null;
+}
+
+/** Der angemeldete Pangolin-Benutzer oder null (kein Benutzer, leer oder unplausibel lang). */
+export function remoteUser(requestHeaders: Headers): string | null {
+  const value = headerValue(requestHeaders, REMOTE_USER_HEADER);
+  return value && value.length <= MAX_REMOTE_USER_LENGTH ? value : null;
+}
+
+/** Anzeigename aus `Remote-Name`, sonst der Benutzername. */
+export function remoteDisplayName(requestHeaders: Headers, user: string): string {
+  return headerValue(requestHeaders, REMOTE_NAME_HEADER)?.slice(0, MAX_REMOTE_USER_LENGTH) ?? user;
 }

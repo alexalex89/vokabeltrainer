@@ -16,7 +16,7 @@ interface Lesson {
   name: string;
   textbook: { id: string; name: string; language: Language };
 }
-type Vocab = Parameters<typeof toDraft>[0] & { id: string; box: number; wrongCount: number };
+type Vocab = Parameters<typeof toDraft>[0] & { id: string };
 
 interface Review {
   drafts: VocabDraft[];
@@ -198,7 +198,6 @@ export function LessonAdmin({ lessonId }: { lessonId: string }) {
                     {d.example && <div className="text-xs italic text-muted-foreground break-words">{d.example}</div>}
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
-                    <span className="text-xs text-muted-foreground">Fach {v.box}</span>
                     <Button variant="ghost" size="sm" onClick={() => setEditing({ id: v.id, value: toEditable(d) })}>
                       Bearbeiten
                     </Button>

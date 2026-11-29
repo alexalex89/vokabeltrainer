@@ -17,7 +17,7 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
   const body = await parseBody(req);
   if (body instanceof NextResponse) return body;
 
-  const data: { name?: string; position?: number } = {};
+  const data: { name?: string; position?: number; releasedToAll?: boolean } = {};
   if (body?.name !== undefined) {
     const name = requiredString(body.name);
     if (!name) return badRequest("name must not be empty");
@@ -26,6 +26,11 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
   if (body?.position !== undefined) {
     if (!Number.isInteger(body.position) || body.position < 0) return badRequest("position must be a non-negative integer");
     data.position = body.position;
+  }
+  // Freigabe für alle (ALE-91); Einzelfreigaben unter /api/lessons/[id]/releases/[userId]
+  if (body?.releasedToAll !== undefined) {
+    if (typeof body.releasedToAll !== "boolean") return badRequest("releasedToAll must be a boolean");
+    data.releasedToAll = body.releasedToAll;
   }
 
   try {

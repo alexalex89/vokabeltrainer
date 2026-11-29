@@ -67,6 +67,14 @@ describe("proxy (ALE-90)", () => {
     for (const c of calls) expect(LEARNING_API_PATHS).toContain(c);
   });
 
+  it("ALE-91: user management and lesson releases are admin routes; a Pangolin user alone is not enough", () => {
+    for (const r of ["/api/users", "/api/users/progress", "/api/users/x", "/api/users/x/progress", "/api/users/x/stats", "/api/users/x/legacy", "/api/lessons/x/releases/x"]) {
+      expect(adminRoutes).toContain(r);
+      expect(proxy(makeReq(r, { headers: { "Remote-User": "user-a", "Remote-Role": "Vokabeln" } })).status).toBe(403);
+      expect(passed(proxy(makeReq(r, { headers: { "Remote-User": "user-a", "Remote-Role": "Admin" } })))).toBe(true);
+    }
+  });
+
   it.each([undefined, "", "Vokabeln", "Administrator"])("blocks every admin route for role %j with a readable 403", async (role) => {
     for (const route of adminRoutes) {
       for (const method of METHODS) {

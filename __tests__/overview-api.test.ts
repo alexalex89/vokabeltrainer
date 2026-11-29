@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { makeReq } from "./helpers";
+import { as, makeReq } from "./helpers";
 
 const mockPrisma = vi.hoisted(() => ({
   vocab: { findMany: vi.fn() },
   attempt: { findMany: vi.fn() },
   lesson: { findMany: vi.fn() },
+  user: { upsert: vi.fn(), findUnique: vi.fn() },
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 
@@ -16,20 +17,29 @@ describe("GET /api/overview", () => {
     // fester Zeitpunkt mitten am Berliner Tag, damit "heute/gestern" nicht an Mitternacht kippt
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-29T11:00:00Z"));
+    mockPrisma.user.upsert.mockResolvedValue({ id: "u1" });
   });
   afterEach(() => vi.useRealTimers());
 
   it("validates language", async () => {
-    expect((await GET(makeReq("/api/overview?language=x"))).status).toBe(400);
+    expect((await GET(makeReq("/api/overview?language=x", as("user-a")))).status).toBe(400);
+  });
+
+  it("without a Pangolin user: readable 403 and no shared progress", async () => {
+    const res = await GET(makeReq("/api/overview?language=latein"));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: "Forbidden", details: expect.stringMatching(/PIN, Passwort oder Freigabelink/) });
+    expect(mockPrisma.vocab.findMany).not.toHaveBeenCalled();
+    expect(mockPrisma.user.upsert).not.toHaveBeenCalled();
   });
 
   it("counts per box, due cards, error list and lessons", async () => {
     const now = Date.now();
     mockPrisma.vocab.findMany.mockResolvedValue([
-      { box: 1, lastAskedAt: null },
-      { box: 1, lastAskedAt: new Date() },
-      { box: 3, lastAskedAt: new Date() }, // not due
-      { box: 5, lastAskedAt: new Date(now - 30 * 24 * 3600 * 1000) }, // due
+      { progress: [] }, // nie geübt: Fach 1, fällig
+      { progress: [{ box: 1, lastAskedAt: new Date() }] },
+      { progress: [{ box: 3, lastAskedAt: new Date() }] }, // not due
+      { progress: [{ box: 5, lastAskedAt: new Date(now - 30 * 24 * 3600 * 1000) }] }, // due
     ]);
     const languageAttempts = [
       { vocabId: "a", correct: false, createdAt: new Date(now - 1000) },
@@ -37,10 +47,10 @@ describe("GET /api/overview", () => {
     ];
     // sprachübergreifend: heute und gestern geübt
     const allDates = [{ createdAt: new Date(now - 1000) }, { createdAt: new Date(now - 24 * 3600 * 1000) }];
-    mockPrisma.attempt.findMany.mockImplementation((args: { where?: unknown }) => Promise.resolve(args.where ? languageAttempts : allDates));
+    mockPrisma.attempt.findMany.mockImplementation((args: { where: { vocab?: unknown } }) => Promise.resolve(args.where.vocab ? languageAttempts : allDates));
     mockPrisma.lesson.findMany.mockResolvedValue([{ id: "l1", name: "Lektion 1", textbook: { name: "Buch" }, _count: { vocabs: 4 } }]);
 
-    const body = await (await GET(makeReq("/api/overview?language=latein"))).json();
+    const body = await (await GET(makeReq("/api/overview?language=latein", as("user-a")))).json();
     expect(body).toEqual({
       total: 4,
       boxes: [2, 0, 1, 0, 1],
@@ -49,7 +59,11 @@ describe("GET /api/overview", () => {
       lessons: [{ id: "l1", name: "Lektion 1", textbookName: "Buch", count: 4 }],
       streak: { current: 2, longest: 2, practicedToday: true },
     });
-    expect(mockPrisma.attempt.findMany).toHaveBeenCalledWith({ select: { createdAt: true } });
-    expect(mockPrisma.vocab.findMany.mock.calls[0][0].where).toEqual({ lesson: { textbook: { language: "latein" } } });
+    // eigene Daten, nur sichtbare Lektionen (ALE-91)
+    const visible = { OR: [{ releasedToAll: true }, { releases: { some: { userId: "u1" } } }], textbook: { language: "latein" } };
+    expect(mockPrisma.attempt.findMany).toHaveBeenCalledWith({ where: { userId: "u1" }, select: { createdAt: true } });
+    expect(mockPrisma.attempt.findMany.mock.calls[0][0].where).toMatchObject({ userId: "u1", vocab: { lesson: visible } });
+    expect(mockPrisma.vocab.findMany.mock.calls[0][0].where).toEqual({ lesson: visible });
+    expect(mockPrisma.lesson.findMany.mock.calls[0][0].where).toEqual(visible);
   });
 });

@@ -12,7 +12,9 @@ import { LANGUAGES, LANGUAGE_LABELS, MAX_BULK_LESSONS, type Language } from "@/l
 interface Lesson {
   id: string;
   name: string;
-  _count: { vocabs: number };
+  /** Für alle freigeschaltet (ALE-91); sonst nur für Benutzer mit Einzelfreigabe. */
+  releasedToAll: boolean;
+  _count: { vocabs: number; releases: number };
 }
 interface Textbook {
   id: string;
@@ -20,6 +22,12 @@ interface Textbook {
   language: Language;
   layoutHint: string;
   lessons: Lesson[];
+}
+
+/** Freigabestand einer Lektion; Einzelfreigaben setzt man in der Benutzerverwaltung. */
+function releaseLabel(l: Lesson): string {
+  if (l.releasedToAll) return "für alle frei";
+  return l._count.releases > 0 ? `gesperrt, für ${l._count.releases} einzeln frei` : "gesperrt";
 }
 
 const LAYOUT_PLACEHOLDER = "z. B. Spalte 1: Vokabel mit Formen, Spalte 2: deutsche Bedeutungen, Spalte 3: Beispiele/Wendungen";
@@ -70,7 +78,12 @@ export function AdminHome() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold">Vokabeln verwalten</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-xl font-semibold">Vokabeln verwalten</h1>
+        <Button asChild variant="outline" className="h-11 md:h-9">
+          <Link href="/admin/benutzer">Benutzer verwalten</Link>
+        </Button>
+      </div>
       {error && <p className="text-destructive">{error}</p>}
 
       {textbooks && textbooks.some((tb) => tb.lessons.length > 0) && <BulkExportBar selected={selected} />}
@@ -209,8 +222,22 @@ function TextbookCard({
                   {l.name}
                 </Link>
               </label>
-              <span className="flex items-center gap-1 text-sm text-muted-foreground">
+              <span className="flex flex-wrap items-center gap-1 text-sm text-muted-foreground">
                 {l._count.vocabs} Vokabeln
+                <span data-testid={`release-${l.id}`} className={l.releasedToAll ? undefined : "font-medium text-foreground"}>
+                  · {releaseLabel(l)}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() =>
+                    // Sperren blendet die Lektion bei allen ohne Einzelfreigabe sofort aus; der Lernstand bleibt
+                    (l.releasedToAll ? confirm(`Lektion „${l.name}“ für alle sperren? Wer keine Einzelfreigabe hat, sieht sie nicht mehr. Der Lernstand bleibt erhalten.`) : true) &&
+                    run(() => api(`/api/lessons/${l.id}`, jsonInit("PUT", { releasedToAll: !l.releasedToAll })))
+                  }
+                >
+                  {l.releasedToAll ? "Sperren" : "Für alle freigeben"}
+                </Button>
                 <Button
                   variant="ghost"
                   size="sm"

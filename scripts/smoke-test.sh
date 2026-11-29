@@ -24,8 +24,13 @@ for i in $(seq 1 60); do
     saved=$(curl -fsS -o /dev/null -D - -X PUT -H 'Content-Type: application/json' -H 'Remote-Role: Vokabeln' -d '{"design":"bunt"}' http://127.0.0.1:3999/api/design)
     case "$saved" in *'vt_design=bunt'*) ;; *) echo "design not stored as cookie"; exit 1 ;; esac
     echo "design: ok"
-    overview=$(curl -fsS 'http://127.0.0.1:3999/api/overview?language=latein')
+    # ALE-91: eigener Lernstand je Pangolin-Benutzer; ohne Remote-User nur eine Meldung (403 Forbidden, keine Daten)
+    overview=$(curl -fsS -H 'Remote-User: smoke' 'http://127.0.0.1:3999/api/overview?language=latein')
     echo "overview: $overview"
+    case "$overview" in *'"due":'*) ;; *) echo "overview without due count"; exit 1 ;; esac
+    code=$(curl -sS -o /tmp/smoke-anon.$$ -w '%{http_code}' 'http://127.0.0.1:3999/api/overview?language=latein')
+    [ "$code" = "403" ] && grep -q Forbidden /tmp/smoke-anon.$$ || { echo "overview without Remote-User returned $code"; exit 1; }
+    rm -f /tmp/smoke-anon.$$
     # Rollen (ALE-90): proxy.ts muss im Standalone-Image aktiv sein. Ohne -f, weil 403 hier erwartet ist.
     status() { curl -sS --path-as-is -o /tmp/smoke-body.$$ -w '%{http_code}' "$@"; }
     code=$(status http://127.0.0.1:3999/api/textbooks)
@@ -34,6 +39,10 @@ for i in $(seq 1 60); do
     [ "$code" = "403" ] || { echo "admin api with role Vokabeln returned $code"; exit 1; }
     code=$(status -H 'Remote-Role: Admin' http://127.0.0.1:3999/api/textbooks)
     [ "$code" = "200" ] || { echo "admin api with role Admin returned $code"; exit 1; }
+    code=$(status -H 'Remote-User: smoke' -H 'Remote-Role: Vokabeln' http://127.0.0.1:3999/api/users)
+    [ "$code" = "403" ] || { echo "user management with role Vokabeln returned $code"; exit 1; }
+    code=$(status -H 'Remote-Role: Admin' http://127.0.0.1:3999/api/users)
+    [ "$code" = "200" ] && grep -q smoke /tmp/smoke-body.$$ || { echo "user management did not list the smoke user ($code)"; exit 1; }
     for p in /%61pi/textbooks /api%2Ftextbooks /%2561pi/textbooks /API/textbooks /api//textbooks; do
       code=$(status "http://127.0.0.1:3999$p")
       [ "$code" != "200" ] || { echo "admin api path $p bypassed the role check"; exit 1; }

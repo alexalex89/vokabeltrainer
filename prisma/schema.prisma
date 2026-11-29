@@ -19,42 +19,48 @@ model Textbook {
 }
 
 model Lesson {
-  id         String   @id @default(cuid())
-  textbookId String
-  textbook   Textbook @relation(fields: [textbookId], references: [id], onDelete: Cascade)
-  name       String
-  position   Int      @default(0)
-  createdAt  DateTime @default(now())
-  vocabs     Vocab[]
+  id            String          @id @default(cuid())
+  textbookId    String
+  textbook      Textbook        @relation(fields: [textbookId], references: [id], onDelete: Cascade)
+  name          String
+  position      Int             @default(0)
+  createdAt     DateTime        @default(now())
+  /// Für alle Benutzer freigeschaltet. Neue Lektionen sind gesperrt; Einzelfreigaben in LessonRelease (ALE-91).
+  releasedToAll Boolean         @default(false)
+  vocabs        Vocab[]
+  releases      LessonRelease[]
 
   @@index([textbookId])
 }
 
 model Vocab {
-  id             String    @id @default(cuid())
+  id             String     @id @default(cuid())
   lessonId       String
-  lesson         Lesson    @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  lesson         Lesson     @relation(fields: [lessonId], references: [id], onDelete: Cascade)
   /// Latein-Lemma bzw. englisches Wort (Alternativen mit "/" oder ";").
   term           String
   /// Deutsche Bedeutungen als String-Array.
-  meanings       Json      @default("[]")
-  wordType       String    @default("other") /// "verb" | "noun" | "other"
+  meanings       Json       @default("[]")
+  wordType       String     @default("other") /// "verb" | "noun" | "other"
   /// Latein-Verb: Stammformen ohne den angezeigten Begriff, kommagetrennt.
   stemForms      String?
   genitive       String?
   genus          String? /// "m" | "f" | "n"
-  irregular      Boolean   @default(false)
+  irregular      Boolean    @default(false)
   simplePast     String?
   pastParticiple String?
   example        String?
-  box            Int       @default(1)
-  correctCount   Int       @default(0)
-  wrongCount     Int       @default(0)
+  /// Veraltet seit ALE-91: Der Lernstand liegt pro Benutzer in Progress. Die Spalten bleiben vorerst stehen
+  /// (Kopie in derselben Migration), werden aber weder gelesen noch geschrieben.
+  box            Int        @default(1)
+  correctCount   Int        @default(0)
+  wrongCount     Int        @default(0)
   lastAskedAt    DateTime?
-  position       Int       @default(0)
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  position       Int        @default(0)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
   attempts       Attempt[]
+  progress       Progress[]
 
   @@index([lessonId])
 }
@@ -63,6 +69,8 @@ model Attempt {
   id        String   @id @default(cuid())
   vocabId   String
   vocab     Vocab    @relation(fields: [vocabId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   mode      String /// "leitner" | "test" | "errors"
   correct   Boolean
   /// Fach nach dieser Antwort (Statistik "Fächer über die Zeit"); null bei älteren Antworten.
@@ -71,4 +79,47 @@ model Attempt {
 
   @@index([vocabId, createdAt])
   @@index([createdAt])
+  @@index([userId, createdAt])
+}
+
+/// Ein Pangolin-Benutzer (Header Remote-User), angelegt beim ersten Aufruf. remoteUser = null ist der Platzhalter
+/// "Bisheriger Lernstand" (id "legacy") aus der Migration ALE-91, den ein Admin einem Benutzer zuordnet.
+model User {
+  id          String          @id @default(cuid())
+  remoteUser  String?         @unique
+  displayName String
+  /// Rolle "Admin" beim letzten Aufruf; nur für die Benutzerliste (Admins sehen beim Lernen alle Lektionen).
+  isAdmin     Boolean         @default(false)
+  createdAt   DateTime        @default(now())
+  lastSeenAt  DateTime        @default(now())
+  progress    Progress[]
+  attempts    Attempt[]
+  releases    LessonRelease[]
+}
+
+/// Lernstand eines Benutzers je Vokabel. Fehlt die Zeile, gilt Fach 1, nie abgefragt (fällig).
+model Progress {
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vocabId      String
+  vocab        Vocab     @relation(fields: [vocabId], references: [id], onDelete: Cascade)
+  box          Int       @default(1)
+  correctCount Int       @default(0)
+  wrongCount   Int       @default(0)
+  lastAskedAt  DateTime?
+
+  @@id([userId, vocabId])
+  @@index([vocabId])
+}
+
+/// Einzelfreigabe einer Lektion für einen Benutzer.
+model LessonRelease {
+  lessonId  String
+  lesson    Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([lessonId, userId])
+  @@index([userId])
 }

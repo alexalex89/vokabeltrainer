@@ -1,14 +1,17 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { makeReq } from "./helpers";
+import { as, makeReq } from "./helpers";
 
 const mockPrisma = vi.hoisted(() => ({
   vocab: { findMany: vi.fn() },
   attempt: { findMany: vi.fn() },
   lesson: { findMany: vi.fn() },
+  user: { upsert: vi.fn(), findUnique: vi.fn() },
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 
-import { GET } from "@/app/api/stats/route";
+import { GET as route } from "@/app/api/stats/route";
+
+const GET = (req: ReturnType<typeof makeReq>) => route(makeReq(req.nextUrl.pathname + req.nextUrl.search, as("user-a")));
 
 const at = (day: string, time = "11:00") => new Date(`${day}T${time}:00Z`);
 
@@ -17,9 +20,10 @@ const lessons = [
   { id: "l2", name: "Lektion 2", textbook: { name: "Buch" }, _count: { vocabs: 1 } },
 ];
 const vocabs = [
-  { id: "a", lessonId: "l1", box: 2, createdAt: at("2026-11-01") },
-  { id: "b", lessonId: "l1", box: 1, createdAt: at("2026-11-01") },
-  { id: "c", lessonId: "l2", box: 1, createdAt: at("2026-11-01") },
+  // Lernstand des Benutzers (ALE-91); "b" ohne Zeile = Fach 1
+  { id: "a", lessonId: "l1", createdAt: at("2026-11-01"), progress: [{ box: 2, lastAskedAt: at("2026-11-29") }] },
+  { id: "b", lessonId: "l1", createdAt: at("2026-11-01"), progress: [] },
+  { id: "c", lessonId: "l2", createdAt: at("2026-11-01"), progress: [{ box: 1, lastAskedAt: at("2026-11-28") }] },
 ];
 const languageAttempts = [
   { vocabId: "a", mode: "leitner", correct: true, box: 2, createdAt: at("2026-11-29") },
@@ -33,8 +37,9 @@ const allDates = [...languageAttempts.map((a) => ({ createdAt: a.createdAt })), 
 function setup() {
   mockPrisma.lesson.findMany.mockResolvedValue(lessons);
   mockPrisma.vocab.findMany.mockResolvedValue(vocabs);
-  mockPrisma.attempt.findMany.mockImplementation((args: { where?: unknown }) =>
-    Promise.resolve(args.where ? languageAttempts : allDates),
+  mockPrisma.user.upsert.mockResolvedValue({ id: "u1" });
+  mockPrisma.attempt.findMany.mockImplementation((args: { where: { vocab?: unknown } }) =>
+    Promise.resolve(args.where.vocab ? languageAttempts : allDates),
   );
 }
 
@@ -75,11 +80,21 @@ describe("GET /api/stats", () => {
       { id: "l2", name: "Lektion 2", textbookName: "Buch", count: 1, boxes: [1, 0, 0, 0, 0], attempts: 2, correct: 2 },
     ]);
 
-    const byLanguage = { lesson: { textbook: { language: "latein" } } };
-    expect(mockPrisma.vocab.findMany.mock.calls[0][0].where).toEqual(byLanguage);
+    // nur sichtbare Lektionen und eigene Daten (ALE-91)
+    const visible = { lesson: { OR: [{ releasedToAll: true }, { releases: { some: { userId: "u1" } } }], textbook: { language: "latein" } } };
+    expect(mockPrisma.lesson.findMany.mock.calls[0][0].where).toEqual(visible.lesson);
+    expect(mockPrisma.vocab.findMany.mock.calls[0][0].where).toEqual(visible);
+    expect(mockPrisma.vocab.findMany.mock.calls[0][0].select.progress.where).toEqual({ userId: "u1" });
     const attemptCalls = mockPrisma.attempt.findMany.mock.calls.map((c) => c[0]);
-    expect(attemptCalls).toContainEqual(expect.objectContaining({ where: { vocab: byLanguage } }));
-    expect(attemptCalls).toContainEqual({ select: { createdAt: true } });
+    expect(attemptCalls).toContainEqual(expect.objectContaining({ where: { userId: "u1", vocab: visible } }));
+    expect(attemptCalls).toContainEqual({ where: { userId: "u1" }, select: { createdAt: true } });
+  });
+
+  it("without a Pangolin user: readable 403", async () => {
+    const res = await route(makeReq("/api/stats?language=latein"));
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe("Forbidden");
+    expect(mockPrisma.attempt.findMany).not.toHaveBeenCalled();
   });
 
   it("filters days and totals by lesson but always lists all lessons; streak stays global", async () => {

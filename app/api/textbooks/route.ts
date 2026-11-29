@@ -12,7 +12,7 @@ export async function GET() {
       include: {
         lessons: {
           orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-          include: { _count: { select: { vocabs: true } } },
+          include: { _count: { select: { vocabs: true, releases: true } } },
         },
       },
     });
