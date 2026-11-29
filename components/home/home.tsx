@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ErrorMessage } from "@/components/error-message";
 import { api } from "@/lib/client";
 import type { Streak } from "@/lib/stats";
 import { LANGUAGES, LANGUAGE_LABELS, type Language } from "@/lib/types";
@@ -18,12 +19,13 @@ interface Overview {
   streak: Streak;
 }
 
-const selectClass = "h-9 w-full rounded-md border bg-transparent px-2 text-sm";
+// text-base unter md: iOS zoomt bei Schrift unter 16 px beim Antippen hinein
+const selectClass = "h-11 w-full rounded-md border bg-transparent px-2 text-base md:h-9 md:text-sm";
 
 export function Home() {
   const [language, setLanguage] = useState<Language>("latein");
   const [overview, setOverview] = useState<Overview | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Error | null>(null);
   const [leitnerLesson, setLeitnerLesson] = useState("");
   const [testLesson, setTestLesson] = useState("");
 
@@ -37,7 +39,7 @@ export function Home() {
         setLeitnerLesson("");
         setTestLesson(o.lessons[0]?.id ?? "");
       })
-      .catch((e: Error) => !cancelled && setError(e.message));
+      .catch((e: Error) => !cancelled && setError(e));
     return () => {
       cancelled = true;
     };
@@ -50,13 +52,13 @@ export function Home() {
     <div className="space-y-6">
       <div className="flex gap-2" role="tablist">
         {LANGUAGES.map((l) => (
-          <Button key={l} role="tab" aria-selected={language === l} variant={language === l ? "default" : "outline"} onClick={() => setLanguage(l)}>
+          <Button key={l} role="tab" className="h-11 md:h-9" aria-selected={language === l} variant={language === l ? "default" : "outline"} onClick={() => setLanguage(l)}>
             {LANGUAGE_LABELS[l]}
           </Button>
         ))}
       </div>
 
-      {error && <p className="text-destructive">{error}</p>}
+      {error && <ErrorMessage error={error} />}
 
       {overview && (overview.streak.current > 0 || overview.streak.longest > 0) && (
         <p className="text-sm" data-testid="home-streak">
@@ -92,9 +94,9 @@ export function Home() {
               <CardTitle>Karteikasten</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="grid grid-cols-5 gap-2 text-center">
+              <div className="grid grid-cols-5 gap-1 text-center sm:gap-2">
                 {overview.boxes.map((count, i) => (
-                  <div key={i} className="rounded-md border p-2">
+                  <div key={i} className="rounded-md border px-1 py-2 sm:p-2">
                     <div className="text-xs text-muted-foreground">Fach {i + 1}</div>
                     <div className="text-xl font-semibold">{count}</div>
                   </div>
@@ -116,7 +118,7 @@ export function Home() {
                   </option>
                 ))}
               </select>
-              <Button asChild className={cn("w-full", overview.due === 0 && !leitnerLesson && "pointer-events-none opacity-50")}>
+              <Button asChild className={cn("h-11 w-full md:h-9", overview.due === 0 && !leitnerLesson && "pointer-events-none opacity-50")}>
                 <Link href={link("leitner", leitnerLesson)}>
                   {leitnerLesson ? "Fällige Vokabeln lernen" : `${overview.due} fällige Vokabeln lernen`}
                 </Link>
@@ -137,7 +139,7 @@ export function Home() {
                   </option>
                 ))}
               </select>
-              <Button asChild variant="secondary" className="w-full">
+              <Button asChild variant="secondary" className="h-11 w-full md:h-9">
                 <Link href={link("test", testLesson)}>Test starten</Link>
               </Button>
             </CardContent>
@@ -149,7 +151,7 @@ export function Home() {
             </CardHeader>
             <CardContent className="space-y-3">
               <p className="text-sm text-muted-foreground">Die am häufigsten falsch beantworteten Vokabeln der letzten 30 Tage.</p>
-              <Button asChild variant="secondary" className={cn("w-full", overview.errors === 0 && "pointer-events-none opacity-50")}>
+              <Button asChild variant="secondary" className={cn("h-11 w-full md:h-9", overview.errors === 0 && "pointer-events-none opacity-50")}>
                 <Link href={link("errors")}>{overview.errors} Vokabeln üben</Link>
               </Button>
             </CardContent>

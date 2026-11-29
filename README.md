@@ -91,9 +91,23 @@ Docker-Image: `ghcr.io/alexalex89/vokabeltrainer:latest` (amd64 und arm64).
 - SQLite läuft im Standard-Journal-Modus (kein WAL), es gibt also keine abgekoppelte `-wal`-Datei.
   Eine Kopie der Datei in Ruhe ist vollständig.
 - Health-Check: `GET /api/health`.
-- **Es gibt noch kein Login.** Die App ist nur für das lokale Netz gedacht. Vor einer Freigabe nach
-  außen muss eine Anmeldung ergänzt werden, sonst ist unter anderem der Foto-Import (und damit der
-  OpenAI-Key) frei nutzbar.
+- **Anmeldung:** Die App selbst hat kein Login. Nach außen ist sie nur hinter einem Login-Proxy
+  (Pangolin) freigegeben; ohne ihn wäre unter anderem der Foto-Import (und damit der OpenAI-Key) frei
+  nutzbar. Läuft die Sitzung am Proxy ab, zeigt die App „Deine Anmeldung ist abgelaufen“ mit dem Knopf
+  „Neu anmelden“, der die Seite neu lädt und damit zur Anmeldung des Proxys führt.
+
+### Installation als App (PWA)
+
+- Auf dem Handy über „Zum Startbildschirm hinzufügen“ (iOS Safari) bzw. „App installieren“ (Android
+  Chrome). Manifest: `public/manifest.webmanifest`, Icons: `public/icons/` (erzeugt mit
+  `node scripts/generate-icons.mjs`; nutzt `sharp`, das mit Next.js installiert wird).
+- Der Manifest-Link trägt `crossorigin="use-credentials"`, damit der Browser das Manifest mit dem
+  Cookie des Login-Proxys lädt. Lässt sich die App trotzdem nicht installieren, braucht der Proxy eine
+  Ausnahme ohne Login für `/manifest.webmanifest`, `/icons/*` und `/sw.js` (enthalten keine Daten).
+- Der Service Worker (`public/sw.js`) zeigt nur eine verständliche Seite „Keine Verbindung“, wenn
+  das Öffnen einer Seite ohne Netz scheitert. Er cacht nichts, auch keine API-Antworten; Üben ohne
+  Verbindung geht nicht, weil die Antworten auf dem Server geprüft werden. Zum Entfernen `sw.js` durch
+  einen Worker ersetzen, der `self.registration.unregister()` aufruft.
 
 ## Entwicklung
 

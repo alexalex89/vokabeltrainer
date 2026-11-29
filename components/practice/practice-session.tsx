@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { ErrorMessage } from "@/components/error-message";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api, jsonInit } from "@/lib/client";
@@ -21,9 +22,14 @@ interface AnswerResult {
 
 const MODE_TITLES: Record<Mode, string> = { leitner: "Lernen", test: "Testmodus", errors: "Fehlerliste" };
 
+/** Knöpfe nehmen beim Antippen keinen Fokus: das Textfeld behält ihn, die Bildschirmtastatur bleibt offen. */
+const keepFocus = (e: React.MouseEvent) => e.preventDefault();
+
 export function PracticeSession({ language, mode, lessonId }: { language: Language; mode: Mode; lessonId?: string }) {
   const [cards, setCards] = useState<PracticeCard[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Error | null>(null);
+  const [submitError, setSubmitError] = useState<Error | null>(null);
+  const [genusHint, setGenusHint] = useState(false);
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<Partial<Record<FieldName, string>>>({});
   const [result, setResult] = useState<AnswerResult | null>(null);
@@ -32,6 +38,8 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
   const [reload, setReload] = useState(0);
   const firstInput = useRef<HTMLInputElement>(null);
   const nextButton = useRef<HTMLButtonElement>(null);
+  const resultBlock = useRef<HTMLDivElement>(null);
+  const inputs = useRef<Partial<Record<FieldName, HTMLInputElement | null>>>({});
 
   useEffect(() => {
     const qs = new URLSearchParams({ language, mode, ...(lessonId ? { lessonId } : {}) });
@@ -41,15 +49,21 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
         setIndex(0);
         setStats({ correct: 0, wrong: 0 });
       })
-      .catch((e: Error) => setError(e.message));
+      .catch((e: Error) => setError(e));
   }, [language, mode, lessonId, reload]);
 
+  // Nach dem Prüfen bleibt der Fokus im Textfeld (Tastatur bleibt offen, Enter = Weiter). Bei einer neuen Karte
+  // wandert er ins erste Feld. Nur Karten ganz ohne Textfeld geben Weiter den Fokus.
   useEffect(() => {
-    if (result) nextButton.current?.focus();
-    else firstInput.current?.focus();
+    if (result) {
+      // Fokus liegt meist noch im Textfeld; sonst (z. B. Klick auf Prüfen ohne Fokus im Feld) bekommt Weiter ihn, damit Enter weiterführt
+      const inCard = Object.values(inputs.current).some((el) => el && el === document.activeElement);
+      if (!inCard) nextButton.current?.focus();
+      resultBlock.current?.scrollIntoView?.({ block: "nearest" });
+    } else firstInput.current?.focus();
   }, [result, index, cards]);
 
-  if (error) return <p className="text-destructive">{error}</p>;
+  if (error) return <ErrorMessage error={error} />;
   if (!cards) return <p className="text-muted-foreground">Lade …</p>;
 
   const card = cards[index];
@@ -75,17 +89,27 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
     );
   }
 
+  const genusPending = card.fields.includes("genus") && !answers.genus;
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (result) return next();
     if (submitting) return;
+    // Ohne Genus nicht prüfen (gleich für Enter und den Prüfen-Knopf), sonst wäre die Antwort nur aus Versehen falsch
+    if (genusPending) {
+      setGenusHint(true);
+      return;
+    }
     setSubmitting(true);
+    setGenusHint(false);
     try {
       const r = await api<AnswerResult>("/api/practice/answer", jsonInit("POST", { vocabId: card.id, mode, answers }));
+      setSubmitError(null);
       setResult(r);
       setStats((s) => (r.correct ? { ...s, correct: s.correct + 1 } : { ...s, wrong: s.wrong + 1 }));
     } catch (err) {
-      setError((err as Error).message);
+      // Karte und Eingaben bleiben stehen, Prüfen kann erneut gedrückt werden
+      setSubmitError(err as Error);
     } finally {
       setSubmitting(false);
     }
@@ -94,10 +118,27 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
   function next() {
     setResult(null);
     setAnswers({});
+    setSubmitError(null);
+    setGenusHint(false);
     setIndex((i) => i + 1);
   }
 
   const fieldResult = (name: FieldName) => result?.fields.find((f) => f.name === name);
+  const textFields: FieldName[] = card.fields.filter((n) => n !== "genus");
+  const nextTextField = (name: FieldName) => textFields[textFields.indexOf(name) + 1];
+  // Vor dem Prüfen springt Enter ins nächste Textfeld ("next"), sonst prüft es bzw. geht weiter ("go").
+  // "next" nur dort, wo es ein nächstes Textfeld gibt: Chrome auf Android schickt bei "next" kein Enter,
+  // sondern springt selbst ins nächste Feld – nach dem Prüfen oder vor der Genus-Auswahl täte die Taste sonst nichts.
+  const enterKeyHint = (name: FieldName) => (!result && nextTextField(name) ? "next" : "go");
+
+  function onEnter(e: React.KeyboardEvent<HTMLInputElement>, name: FieldName) {
+    if (e.key !== "Enter" || e.nativeEvent.isComposing || result) return;
+    const following = nextTextField(name);
+    if (following) {
+      e.preventDefault();
+      inputs.current[following]?.focus();
+    }
+  }
 
   return (
     <div className="space-y-4">
@@ -109,7 +150,7 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
       </div>
 
       <Card>
-        <CardContent className="space-y-5 py-6">
+        <CardContent className="space-y-4 py-4 sm:space-y-5 sm:py-6">
           <div>
             <div className="text-xs text-muted-foreground">
               {card.lessonName}
@@ -120,7 +161,7 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
             </div>
           </div>
 
-          <form onSubmit={submit} className="space-y-4">
+          <form onSubmit={submit} className="space-y-3 sm:space-y-4">
             {card.fields.map((name, i) => {
               const fr = fieldResult(name);
               return (
@@ -135,8 +176,13 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
                           role="radio"
                           aria-checked={answers.genus === g}
                           variant={answers.genus === g ? "default" : "outline"}
+                          className="h-11 min-w-11 flex-1 text-base sm:flex-none"
                           disabled={!!result}
-                          onClick={() => setAnswers((a) => ({ ...a, genus: g }))}
+                          onMouseDown={keepFocus}
+                          onClick={() => {
+                            setAnswers((a) => ({ ...a, genus: g }));
+                            setGenusHint(false);
+                          }}
                         >
                           {g}
                         </Button>
@@ -145,17 +191,33 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
                   ) : (
                     <Input
                       id={`f-${name}`}
-                      ref={i === 0 ? firstInput : undefined}
+                      ref={(el) => {
+                        inputs.current[name] = el;
+                        if (i === 0) firstInput.current = el;
+                      }}
                       value={answers[name] ?? ""}
-                      onChange={(e) => setAnswers((a) => ({ ...a, [name]: e.target.value }))}
-                      readOnly={!!result}
+                      // nicht readOnly: iOS schließt sonst die Tastatur; nach dem Prüfen werden Eingaben ignoriert
+                      onChange={(e) => {
+                        if (result) return;
+                        // Wert sofort lesen: der Updater läuft erst beim Rendern, dann kann React das Feld schon zurückgesetzt haben
+                        const value = e.target.value;
+                        setAnswers((a) => ({ ...a, [name]: value }));
+                      }}
+                      onKeyDown={(e) => onEnter(e, name)}
+                      aria-readonly={result ? true : undefined}
+                      enterKeyHint={enterKeyHint(name)}
                       autoComplete="off"
                       autoCapitalize="off"
                       autoCorrect="off"
                       spellCheck={false}
                       placeholder={name === "stemForms" ? "Formen mit Komma trennen" : undefined}
-                      className={cn(fr && (fr.correct ? "border-success" : "border-destructive"))}
+                      className={cn("h-11", result && "bg-muted caret-transparent", fr && (fr.correct ? "border-success" : "border-destructive"))}
                     />
+                  )}
+                  {name === "genus" && genusHint && (
+                    <p className="text-sm text-destructive" role="status">
+                      Bitte Genus wählen
+                    </p>
                   )}
                   {fr && <FieldFeedback result={fr} />}
                 </div>
@@ -163,21 +225,22 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
             })}
 
             {result ? (
-              <div className="space-y-3">
+              <div className="space-y-3" ref={resultBlock}>
                 <p className={cn("text-lg font-semibold", result.correct ? "text-success" : "text-destructive")}>
                   {result.correct ? "Richtig!" : "Leider falsch."}
                   {mode === "leitner" && <span className="ml-2 text-sm font-normal text-muted-foreground">→ Fach {result.box}</span>}
                 </p>
                 {result.solution.example && <p className="text-sm italic text-muted-foreground">{result.solution.example}</p>}
-                <Button ref={nextButton} type="submit" className="w-full">
+                <Button ref={nextButton} type="submit" className="h-11 w-full" onMouseDown={keepFocus}>
                   Weiter
                 </Button>
               </div>
             ) : (
-              <Button type="submit" className="w-full" disabled={submitting}>
+              <Button type="submit" className="h-11 w-full" disabled={submitting} onMouseDown={keepFocus}>
                 Prüfen
               </Button>
             )}
+            {submitError && <ErrorMessage error={submitError} />}
           </form>
         </CardContent>
       </Card>
