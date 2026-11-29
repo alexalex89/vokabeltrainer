@@ -7,6 +7,13 @@ export type WordType = (typeof WORD_TYPES)[number];
 export const GENERA = ["m", "f", "n"] as const;
 export type Genus = (typeof GENERA)[number];
 
+/** Akzeptierte Schreibweisen fürs Genus – gemeinsam für Import (parseGenus) und Bewertung (gradeGenus). */
+export const GENUS_WORDS: Record<Genus, string[]> = {
+  m: ["m", "mask", "maskulin", "maskulinum", "masculinum", "männlich"],
+  f: ["f", "fem", "feminin", "femininum", "weiblich"],
+  n: ["n", "neutr", "neutrum", "sächlich"],
+};
+
 export const MODES = ["leitner", "test", "errors"] as const;
 export type Mode = (typeof MODES)[number];
 

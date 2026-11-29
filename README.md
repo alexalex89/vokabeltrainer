@@ -18,7 +18,8 @@ Fehlerliste sowie Foto- und CSV-Import.
   fällt heraus, wenn sie zweimal hintereinander richtig beantwortet wurde.
 - **Foto-Import** über die OpenAI-API (Vision, Structured Outputs). Pro Schulbuch lässt sich das
   Seitenlayout als Hinweis für den Prompt hinterlegen. Vor dem Speichern kommt immer eine
-  Prüfansicht.
+  Prüfansicht. Unterstützt werden JPEG, PNG, WebP und GIF bis 10 MB; Fotos werden im Browser auf
+  max. 2000 px verkleinert.
 - **CSV-Import und -Export** (Trennzeichen `;`, UTF-8), ebenfalls mit Prüfansicht.
 - **Verwaltung** von Schulbüchern, Lektionen und Vokabeln.
 
@@ -32,7 +33,10 @@ Fehlerliste sowie Foto- und CSV-Import.
   ignoriert. Alternativen werden mit `/` oder `;` hinterlegt („was/were“), und eine davon genügt. Bei
   englischen Verben ist ein führendes „to“ optional.
 - Stammformen werden ohne den angezeigten Begriff hinterlegt („laudō, laudāvī, laudātum“). Ein
-  abgekürzter Genitiv („-ī“) akzeptiert auch die ausgeschriebene Form.
+  abgekürzter Genitiv („-ī“) akzeptiert die Abkürzung oder eine ausgeschriebene Form, die mit dem
+  Wortanfang des Begriffs (ohne die letzten zwei Buchstaben) beginnt und auf die Endung endet.
+- Bedeutungen werden durch Komma oder Semikolon getrennt. Kommas in Klammern gehören zur
+  Bedeutung („sich freuen (über, an)“).
 - Bekannte Grenzen: Die Tippfehler-Toleranz akzeptiert auch echte Nachbarwörter („legen“ statt
   „liegen“), und „ae/oe/ue/ss“ statt Umlaut bzw. ß zählt als Fehler.
 

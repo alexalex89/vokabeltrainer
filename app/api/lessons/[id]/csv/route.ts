@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { badRequest, notFound, serverError, type RouteParams } from "@/lib/api";
+import { badRequest, exceedsContentLength, notFound, payloadTooLarge, serverError, type RouteParams } from "@/lib/api";
 import { exportCsv, importCsv } from "@/lib/csv";
 import { toDraft } from "@/lib/vocab-input";
 import { NextRequest, NextResponse } from "next/server";
@@ -34,9 +34,10 @@ export async function GET(_req: NextRequest, { params }: RouteParams) {
 /** Liest CSV (Request-Body als Text) und gibt Entwürfe für die Prüfansicht zurück. Speichert nichts. */
 export async function POST(req: NextRequest, { params }: RouteParams) {
   const { id } = await params;
+  if (exceedsContentLength(req, MAX_CSV_BYTES)) return payloadTooLarge("CSV ist zu groß (max. 1 MB)");
   const text = await req.text();
+  if (Buffer.byteLength(text, "utf8") > MAX_CSV_BYTES) return payloadTooLarge("CSV ist zu groß (max. 1 MB)");
   if (!text.trim()) return badRequest("CSV ist leer");
-  if (text.length > MAX_CSV_BYTES) return badRequest("CSV ist zu groß (max. 1 MB)");
 
   try {
     const lesson = await prisma.lesson.findUnique({ where: { id } });

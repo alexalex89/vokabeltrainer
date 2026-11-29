@@ -43,6 +43,13 @@ describe("/api/lessons/[id]/csv", () => {
     expect(mockPrisma.vocab.createMany).not.toHaveBeenCalled();
   });
 
+  it("POST rejects oversized bodies (bytes, by Content-Length or content)", async () => {
+    const big = makeReq("/api/lessons/l1/csv", { method: "POST", body: "x", headers: { "Content-Length": "5000000" } });
+    expect((await POST(big, params({ id: "l1" }))).status).toBe(413);
+    const multiByte = "ä".repeat(600_000); // 600k chars, 1.2 MB
+    expect((await POST(makeReq("/api/lessons/l1/csv", { method: "POST", body: multiByte }), params({ id: "l1" }))).status).toBe(413);
+  });
+
   it("POST rejects empty bodies and unknown lessons", async () => {
     expect((await POST(makeReq("/api/lessons/l1/csv", { method: "POST", body: "  " }), params({ id: "l1" }))).status).toBe(400);
     mockPrisma.lesson.findUnique.mockResolvedValue(null);

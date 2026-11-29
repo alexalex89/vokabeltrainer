@@ -32,6 +32,17 @@ describe("POST /api/import/photo", () => {
     expect((await POST(form({ lessonId: "l1", image: new File(["x"], "a.txt", { type: "text/plain" }) }))).status).toBe(400);
   });
 
+  it("rejects image formats the recognition does not support with a clear message", async () => {
+    const res = await POST(form({ lessonId: "l1", image: new File([new Uint8Array([1])], "a.heic", { type: "image/heic" }) }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).details).toMatch(/JPEG/);
+  });
+
+  it("rejects oversized uploads by Content-Length before reading the body", async () => {
+    const req = makeReq("/api/import/photo", { method: "POST", body: "x", headers: { "Content-Length": String(20 * 1024 * 1024) } });
+    expect((await POST(req)).status).toBe(413);
+  });
+
   it("returns 404 for unknown lesson", async () => {
     mockPrisma.lesson.findUnique.mockResolvedValue(null);
     expect((await POST(form({ lessonId: "x", image: image() }))).status).toBe(404);

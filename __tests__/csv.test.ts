@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { parseCsv, importCsv, exportCsv, CSV_COLUMNS } from "@/lib/csv";
-import { parseVocabDraft } from "@/lib/vocab-input";
+import { parseVocabDraft, splitMeanings } from "@/lib/vocab-input";
+import { toEditable, toPayload } from "@/components/admin/vocab-fields";
 import type { VocabDraft } from "@/lib/types";
 
 describe("parseCsv", () => {
@@ -15,6 +16,10 @@ describe("parseCsv", () => {
   it("reports the starting line of each record", () => {
     const rows = parseCsv('h\n"multi\nline"\nnext\n', ";");
     expect(rows.map((r) => r.line)).toEqual([1, 2, 4]);
+  });
+
+  it("treats a quote after leading whitespace as a quoted field", () => {
+    expect(parseCsv('a; "b;c";d\n', ";").map((r) => r.fields)).toEqual([["a", "b;c", "d"]]);
   });
 
   it("skips blank lines", () => {
@@ -81,6 +86,38 @@ describe("exportCsv", () => {
   });
 });
 
+describe("splitMeanings", () => {
+  it("splits on comma and semicolon outside parentheses only", () => {
+    expect(splitMeanings("sich freuen (über, an), froh sein; lachen")).toEqual(["sich freuen (über, an)", "froh sein", "lachen"]);
+  });
+  it("keeps array entries intact", () => {
+    expect(splitMeanings(["sich freuen (über, an)", " "])).toEqual(["sich freuen (über, an)"]);
+  });
+});
+
+describe("meanings round trips", () => {
+  const d: VocabDraft = {
+    term: "gaudēre",
+    meanings: ["sich freuen (über, an)", "froh sein"],
+    wordType: "verb",
+    stemForms: "gaudeō, gāvīsus sum",
+    genitive: null,
+    genus: null,
+    irregular: false,
+    simplePast: null,
+    pastParticiple: null,
+    example: null,
+  };
+
+  it("survives review view editing (draft → editable → payload → parse)", () => {
+    expect(parseVocabDraft(toPayload(toEditable(d)))).toEqual({ ok: true, value: d });
+  });
+
+  it("survives CSV export → import", () => {
+    expect(importCsv(exportCsv([d])).drafts).toEqual([d]);
+  });
+});
+
 describe("parseVocabDraft", () => {
   it("normalises strings, meanings and genus", () => {
     const r = parseVocabDraft({ term: " servus ", meanings: "Sklave, Diener", wordType: "noun", genitive: " -ī ", genus: "m.", example: "" });
@@ -105,6 +142,12 @@ describe("parseVocabDraft", () => {
     expect(parseVocabDraft({ term: "", meanings: ["x"] }).ok).toBe(false);
     expect(parseVocabDraft({ term: "x", meanings: [] }).ok).toBe(false);
     expect(parseVocabDraft({ term: "x", meanings: [" ", ""] }).ok).toBe(false);
+  });
+
+  it("accepts the same genus words as the grading", () => {
+    for (const [word, g] of [["männlich", "m"], ["weiblich", "f"], ["sächlich", "n"], ["Femininum", "f"]]) {
+      expect(parseVocabDraft({ term: "x", meanings: ["y"], genus: word })).toMatchObject({ ok: true, value: { genus: g } });
+    }
   });
 
   it("rejects unknown word types and genus", () => {

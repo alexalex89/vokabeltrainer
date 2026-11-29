@@ -69,6 +69,14 @@ describe("GET /api/practice", () => {
     expect(body.cards).toHaveLength(30);
   });
 
+  it("errors: filters attempts by lesson when given", async () => {
+    mockPrisma.lesson.findFirst.mockResolvedValue({ id: "l2" });
+    mockPrisma.attempt.findMany.mockResolvedValue([]);
+    mockPrisma.vocab.findMany.mockResolvedValue([]);
+    await GET(makeReq("/api/practice?language=latein&mode=errors&lessonId=l2"));
+    expect(mockPrisma.attempt.findMany.mock.calls[0][0].where.vocab).toEqual({ lessonId: "l2" });
+  });
+
   it("errors: ranks by recent wrong attempts", async () => {
     const now = Date.now();
     mockPrisma.attempt.findMany.mockResolvedValue([

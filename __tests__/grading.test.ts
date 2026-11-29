@@ -153,6 +153,12 @@ describe("gradeGenitive", () => {
 
   it("rejects a different word with the right ending", () => {
     expect(gradeGenitive("lupi", "-ī", "servus").correct).toBe(false);
+    expect(gradeGenitive("seri", "-ī", "servus").correct).toBe(false);
+  });
+
+  it("handles short third-declension terms", () => {
+    expect(gradeGenitive("regis", "-gis", "rēx").correct).toBe(true);
+    expect(gradeGenitive("corporis", "-oris", "corpus").correct).toBe(true);
   });
 
   it("rejects just the ending without dash", () => {

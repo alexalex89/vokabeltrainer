@@ -3,7 +3,10 @@
 import { Input } from "@/components/ui/input";
 import { WORD_TYPES, WORD_TYPE_LABELS, type Language, type VocabDraft, type WordType } from "@/lib/types";
 
-/** Bearbeitbare Form eines Entwurfs: Bedeutungen als ein Textfeld, damit Kommas frei eingegeben werden können. */
+/**
+ * Bearbeitbare Form eines Entwurfs: Bedeutungen als ein Textfeld, getrennt durch Komma oder Semikolon.
+ * Kommas in Klammern bleiben Teil der Bedeutung (siehe splitMeanings).
+ */
 export interface EditableVocab extends Omit<VocabDraft, "meanings"> {
   meanings: string;
 }

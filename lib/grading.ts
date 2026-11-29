@@ -1,4 +1,4 @@
-import type { FieldName, Language } from "@/lib/types";
+import { GENUS_WORDS, type FieldName, type Genus, type Language } from "@/lib/types";
 
 /**
  * Bewertungsregeln (ALE-80, entschieden):
@@ -155,7 +155,10 @@ export function gradeStemForms(input: string, stemForms: string, term: string): 
   return { correct: given.length > 0 && i === given.length, typo: false, expected: stemForms };
 }
 
-/** Voller Genitiv exakt; abgekürzter Genitiv ("-ī") nur mit gleichem Wortanfang wie der Begriff. */
+/**
+ * Voller Genitiv exakt; abgekürzter Genitiv ("-ī") nur, wenn die Eingabe mit dem Wortanfang des Begriffs
+ * (Begriff ohne die letzten 2 Buchstaben, mindestens 2) beginnt und auf die Endung endet.
+ */
 export function gradeGenitive(input: string, genitive: string, term: string): GradeResult {
   const stored = normForm(genitive, true);
   const given = normForm(input, true);
@@ -166,23 +169,14 @@ export function gradeGenitive(input: string, genitive: string, term: string): Gr
   if (DASHES.test(given) && given.replace(DASHES, "") === ending) return { correct: true, typo: false, expected: genitive };
 
   const termNorm = normForm(term, true);
-  const correct =
-    given.length > ending.length &&
-    given.endsWith(ending) &&
-    termNorm.length >= 2 &&
-    given.slice(0, 2) === termNorm.slice(0, 2);
+  const stem = termNorm.slice(0, Math.max(2, termNorm.length - 2));
+  const correct = given.length > ending.length && given.endsWith(ending) && stem.length >= 2 && given.startsWith(stem);
   return { correct, typo: false, expected: genitive };
 }
 
-const GENUS_WORDS: Record<string, string[]> = {
-  m: ["m", "mask", "maskulin", "maskulinum", "masculinum", "männlich"],
-  f: ["f", "fem", "feminin", "femininum", "weiblich"],
-  n: ["n", "neutr", "neutrum", "sächlich"],
-};
-
 export function gradeGenus(input: string, genus: string): GradeResult {
   const given = normalize(input).replace(/\./g, "");
-  const key = normalize(genus).charAt(0);
+  const key = normalize(genus).charAt(0) as Genus;
   return { correct: !!given && (GENUS_WORDS[key] ?? []).includes(given), typo: false, expected: genus };
 }
 

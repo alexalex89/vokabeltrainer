@@ -1,4 +1,4 @@
-import { GENERA, WORD_TYPES, type Genus, type VocabDraft, type WordType } from "@/lib/types";
+import { GENERA, GENUS_WORDS, WORD_TYPES, type Genus, type VocabDraft, type WordType } from "@/lib/types";
 
 export type ParseResult = { ok: true; value: VocabDraft } | { ok: false; error: string };
 
@@ -8,8 +8,25 @@ function optString(v: unknown): string | null {
   return s ? s : null;
 }
 
+/** Trennt an Komma/Semikolon außerhalb von Klammern: "sich freuen (über, an), froh sein" → 2 Bedeutungen. */
+function splitOutsideParens(s: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let current = "";
+  for (const ch of s) {
+    if (ch === "(" || ch === "[") depth++;
+    else if ((ch === ")" || ch === "]") && depth > 0) depth--;
+    if ((ch === "," || ch === ";") && depth === 0) {
+      parts.push(current);
+      current = "";
+    } else current += ch;
+  }
+  parts.push(current);
+  return parts;
+}
+
 export function splitMeanings(v: unknown): string[] {
-  const list = Array.isArray(v) ? v.map((x) => String(x ?? "")) : typeof v === "string" ? v.split(/[,;]/) : [];
+  const list = Array.isArray(v) ? v.map((x) => String(x ?? "")) : typeof v === "string" ? splitOutsideParens(v) : [];
   return list.map((s) => s.trim()).filter(Boolean);
 }
 
@@ -32,13 +49,7 @@ export function parseWordType(v: unknown): WordType | undefined {
 export function parseGenus(v: unknown): Genus | null | undefined {
   const s = optString(v)?.toLowerCase().replace(/\./g, "");
   if (!s) return null;
-  const first = s.charAt(0) as Genus;
-  const words: Record<Genus, string[]> = {
-    m: ["m", "mask", "maskulin", "maskulinum", "masculinum"],
-    f: ["f", "fem", "feminin", "femininum"],
-    n: ["n", "neutr", "neutrum"],
-  };
-  return (GENERA as readonly string[]).includes(first) && words[first].includes(s) ? first : undefined;
+  return GENERA.find((g) => GENUS_WORDS[g].includes(s));
 }
 
 export function parseBool(v: unknown): boolean {

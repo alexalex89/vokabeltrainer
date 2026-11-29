@@ -74,7 +74,10 @@ export function parseCsv(text: string, delimiter: string): CsvRecord[] {
       }
       continue;
     }
-    if (ch === '"' && field === "") inQuotes = true;
+    if (ch === '"' && field.trim() === "") {
+      field = "";
+      inQuotes = true;
+    }
     else if (ch === delimiter) {
       fields.push(field);
       field = "";

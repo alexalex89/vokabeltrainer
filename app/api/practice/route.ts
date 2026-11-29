@@ -41,7 +41,10 @@ export async function GET(req: NextRequest) {
       vocabs = pickSession("leitner", all, now, { lessonId });
     } else {
       const attempts = await prisma.attempt.findMany({
-        where: { createdAt: { gte: new Date(now.getTime() - ERROR_WINDOW_DAYS * DAY_MS) }, vocab: byLanguage },
+        where: {
+          createdAt: { gte: new Date(now.getTime() - ERROR_WINDOW_DAYS * DAY_MS) },
+          vocab: lessonId ? { lessonId } : byLanguage,
+        },
         select: { vocabId: true, correct: true, createdAt: true },
       });
       const ids = rankErrors(attempts, now);
