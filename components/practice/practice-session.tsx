@@ -193,7 +193,7 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
           </span>
         </div>
         <div aria-hidden className="hidden h-2 overflow-hidden rounded-full bg-border bunt:block">
-          <div className="h-full rounded-full bg-(--lang) transition-[width]" style={{ width: `${(index / cards.length) * 100}%` }} />
+          <div className="h-full rounded-full bg-(--lang) transition-[width]" style={{ width: `${((index + (result ? 1 : 0)) / cards.length) * 100}%` }} />
         </div>
 
         <Card className={cn(bunt && result?.correct && "border-2 border-success", animate && result?.correct && "animate-glow")}>

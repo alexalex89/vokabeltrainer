@@ -17,6 +17,16 @@ export function unlockSound(): void {
 }
 
 export function playSuccessSound(): void {
+  if (!ctx || ctx.state === "closed") return;
+  // resume() aus unlockSound kann bei sehr schneller Antwort noch laufen
+  if (ctx.state === "suspended") {
+    void ctx.resume().then(beep, () => {});
+    return;
+  }
+  beep();
+}
+
+function beep(): void {
   if (!ctx || ctx.state !== "running") return;
   try {
     const start = ctx.currentTime;
