@@ -108,7 +108,7 @@ Docker-Image: `ghcr.io/alexalex89/vokabeltrainer:latest` (amd64 und arm64).
   nutzbar. Läuft die Sitzung am Proxy ab, zeigt die App „Deine Anmeldung ist abgelaufen“ mit dem Knopf
   „Neu anmelden“, der die Seite neu lädt und damit zur Anmeldung des Proxys führt.
 - **Rollen:** Die App liest die Rolle aus dem Header `Remote-Role`, den Pangolin bei Anmeldung mit einem
-  Pangolin-Benutzer setzt (mehrere Rollen kommagetrennt). Nur die Rolle `Admin` darf verwalten (Bücher,
+  Pangolin-Benutzer setzt (mehrere Rollen kommagetrennt). Nur die Rolle `Admin` (Groß-/Kleinschreibung egal) darf verwalten (Bücher,
   Lektionen, Vokabeln, Import, Export). Alle anderen, also die Rolle `Vokabeln` und Zugänge ohne Benutzer
   (PIN, Passwort, Freigabelink), dürfen lernen und die Statistik sehen. Ohne Admin-Rolle fehlt der Menüpunkt
   „Verwalten“, `/admin` zeigt „Keine Berechtigung“ und die Verwaltungs-API antwortet mit 403

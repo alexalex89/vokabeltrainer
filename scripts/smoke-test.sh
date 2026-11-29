@@ -22,8 +22,10 @@ for i in $(seq 1 60); do
     [ "$code" = "403" ] || { echo "admin api with role Vokabeln returned $code"; exit 1; }
     code=$(status -H 'Remote-Role: Admin' http://127.0.0.1:3999/api/textbooks)
     [ "$code" = "200" ] || { echo "admin api with role Admin returned $code"; exit 1; }
-    code=$(status http://127.0.0.1:3999/%61pi/textbooks)
-    [ "$code" != "200" ] || { echo "encoded admin api path bypassed the role check"; exit 1; }
+    for p in /%61pi/textbooks /api%2Ftextbooks /%2561pi/textbooks /API/textbooks /api//textbooks; do
+      code=$(status "http://127.0.0.1:3999$p")
+      [ "$code" != "200" ] || { echo "admin api path $p bypassed the role check"; exit 1; }
+    done
     code=$(status http://127.0.0.1:3999/admin)
     [ "$code" = "200" ] && grep -q "Keine Berechtigung" /tmp/smoke-body.$$ || { echo "admin page without role returned $code without notice"; exit 1; }
     rm -f /tmp/smoke-body.$$

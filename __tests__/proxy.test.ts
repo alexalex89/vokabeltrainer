@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { readdirSync } from "fs";
+import { readdirSync, readFileSync } from "fs";
 import path from "path";
 import { proxy, config, LEARNING_API_PATHS } from "@/proxy";
 import { makeReq } from "./helpers";
@@ -20,6 +20,21 @@ function apiRoutePaths(): string[] {
   };
   walk(root, "/api");
   return out.sort();
+}
+
+/** API-Pfade, die Lernen, Statistik und Startseite aufrufen (ohne Query), aus dem Quelltext gelesen. */
+function learnerApiCalls(): string[] {
+  const dirs = ["components/home", "components/practice", "components/stats", "app/lernen", "app/statistik"];
+  const files = [path.resolve(__dirname, "../app/page.tsx")];
+  for (const d of dirs) {
+    const abs = path.resolve(__dirname, "..", d);
+    for (const f of readdirSync(abs)) if (/\.tsx?$/.test(f)) files.push(path.join(abs, f));
+  }
+  const calls = new Set<string>();
+  for (const f of files) {
+    for (const m of readFileSync(f, "utf8").matchAll(/["'`](\/api\/[^"'`?$]*)/g)) calls.add(m[1]);
+  }
+  return [...calls].sort();
 }
 
 const METHODS = ["GET", "POST", "PUT", "DELETE"];
@@ -44,6 +59,12 @@ describe("proxy (ALE-90)", () => {
     for (const p of LEARNING_API_PATHS) expect(routes).toContain(p);
     expect([...LEARNING_API_PATHS].sort()).toEqual(["/api/health", "/api/overview", "/api/practice", "/api/practice/answer", "/api/stats"]);
     expect(adminRoutes.length).toBeGreaterThan(0);
+  });
+
+  it("covers every API call of the learning and statistics pages", () => {
+    const calls = learnerApiCalls();
+    expect(calls).toEqual(["/api/overview", "/api/practice", "/api/practice/answer", "/api/stats"]);
+    for (const c of calls) expect(LEARNING_API_PATHS).toContain(c);
   });
 
   it.each([undefined, "", "Vokabeln", "Administrator"])("blocks every admin route for role %j with a readable 403", async (role) => {
