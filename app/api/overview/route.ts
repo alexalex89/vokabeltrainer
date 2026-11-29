@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { badRequest, serverError } from "@/lib/api";
 import { ERROR_WINDOW_DAYS, isDue, rankErrors } from "@/lib/leitner";
+import { computeStreak } from "@/lib/stats";
 import { LEITNER_BOXES, isLanguage } from "@/lib/types";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -16,7 +17,7 @@ export async function GET(req: NextRequest) {
   const byLanguage = { lesson: { textbook: { language } } };
 
   try {
-    const [vocabs, attempts, lessons] = await Promise.all([
+    const [vocabs, attempts, lessons, allDates] = await Promise.all([
       prisma.vocab.findMany({ where: byLanguage, select: { box: true, lastAskedAt: true } }),
       prisma.attempt.findMany({
         where: { createdAt: { gte: new Date(now.getTime() - ERROR_WINDOW_DAYS * DAY_MS) }, vocab: byLanguage },
@@ -27,6 +28,8 @@ export async function GET(req: NextRequest) {
         orderBy: [{ textbook: { name: "asc" } }, { position: "asc" }, { createdAt: "asc" }],
         include: { textbook: { select: { name: true } }, _count: { select: { vocabs: true } } },
       }),
+      // Lernserie: sprachübergreifend
+      prisma.attempt.findMany({ select: { createdAt: true } }),
     ]);
 
     const boxes = Array.from({ length: LEITNER_BOXES }, () => 0);
@@ -38,6 +41,7 @@ export async function GET(req: NextRequest) {
       due: vocabs.filter((v) => isDue(v, now)).length,
       errors: rankErrors(attempts, now, Infinity).length,
       lessons: lessons.map((l) => ({ id: l.id, name: l.name, textbookName: l.textbook.name, count: l._count.vocabs })),
+      streak: computeStreak(allDates.map((a) => a.createdAt), now),
     });
   } catch (error) {
     return serverError(error);

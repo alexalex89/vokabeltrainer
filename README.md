@@ -1,7 +1,7 @@
 # Vokabeltrainer
 
 Selbst gehosteter Vokabeltrainer für Latein und Englisch mit Leitner-System, Testmodus,
-Fehlerliste sowie Foto- und CSV-Import.
+Fehlerliste, Statistik und Lernserie sowie Foto- und CSV-Import.
 
 ## Funktionen
 
@@ -16,12 +16,28 @@ Fehlerliste sowie Foto- und CSV-Import.
 - **Testmodus:** eine Lektion komplett abfragen, unabhängig vom Fach (ändert keine Fächer).
 - **Fehlerliste:** die am häufigsten falsch beantworteten Vokabeln der letzten 30 Tage. Eine Vokabel
   fällt heraus, wenn sie zweimal hintereinander richtig beantwortet wurde.
+- **Statistik** (`/statistik`) je Sprache, wahlweise je Lektion, für die letzten 14, 30 oder 90
+  Tage: Trefferquote (im Zeitraum und insgesamt), geübte Vokabeln pro Tag, Verteilung auf die
+  Fächer am Ende jedes Tages und eine Tabelle je Lektion (aktuelle Fächer, Antworten, Trefferquote
+  über die gesamte Historie). Tage sind Kalendertage in Europe/Berlin.
+- **Lernserie:** aufeinanderfolgende Tage mit mindestens einer Antwort, über alle Sprachen. Wer heute
+  noch nicht geübt hat, behält die Serie bis gestern; ein ausgelassener Tag beendet sie. Die
+  Startseite zeigt die aktuelle Serie, die Statistik zusätzlich die längste.
 - **Foto-Import** über die OpenAI-API (Vision, Structured Outputs). Pro Schulbuch lässt sich das
   Seitenlayout als Hinweis für den Prompt hinterlegen. Vor dem Speichern kommt immer eine
   Prüfansicht. Unterstützt werden JPEG, PNG, WebP und GIF bis 10 MB; Fotos werden im Browser auf
   max. 2000 px verkleinert.
 - **CSV-Import und -Export** (Trennzeichen `;`, UTF-8), ebenfalls mit Prüfansicht.
 - **Verwaltung** von Schulbüchern, Lektionen und Vokabeln.
+
+### Grenzen der Statistik
+
+- Grundlage ist das Antwort-Log. Wer eine Vokabel, Lektion oder ein Schulbuch löscht, löscht auch
+  deren Antworten; sie fehlen danach in Statistik und Lernserie.
+- Jede neue Antwort speichert das Fach danach. Für Antworten aus der Zeit davor wird der Verlauf aus dem
+  Leitner-System nachgerechnet (Start in Fach 1).
+- Wird ein Fach in der Verwaltung direkt geändert, zeigt der Verlauf bis zur nächsten Antwort auf
+  diese Vokabel noch das alte Fach. Der heutige Tag zeigt immer das aktuelle Fach.
 
 ## Bewertung
 

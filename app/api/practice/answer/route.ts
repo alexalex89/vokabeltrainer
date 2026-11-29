@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
           ...(leitner ? { box, lastAskedAt: new Date() } : {}),
         },
       }),
-      prisma.attempt.create({ data: { vocabId: vocab.id, mode: body.mode, correct: result.correct } }),
+      prisma.attempt.create({ data: { vocabId: vocab.id, mode: body.mode, correct: result.correct, box } }),
     ]);
 
     return NextResponse.json({ ...result, box, solution: solution(vocab) });

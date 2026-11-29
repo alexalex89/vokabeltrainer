@@ -25,6 +25,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             <Link href="/" className="text-muted-foreground hover:text-foreground">
               Lernen
             </Link>
+            <Link href="/statistik" className="text-muted-foreground hover:text-foreground">
+              Statistik
+            </Link>
             <Link href="/admin" className="text-muted-foreground hover:text-foreground">
               Vokabeln verwalten
             </Link>

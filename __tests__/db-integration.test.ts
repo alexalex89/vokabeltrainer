@@ -1,12 +1,12 @@
 // @vitest-environment node
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { mkdtempSync, readFileSync, rmSync } from "fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
 import { jsonReq, makeReq, params } from "./helpers";
 
 /**
- * Läuft gegen eine echte SQLite-Datei mit der Init-Migration: prüft Driver-Adapter,
+ * Läuft gegen eine echte SQLite-Datei mit allen Migrationen (wie `prisma migrate deploy`, in Namensreihenfolge): prüft Driver-Adapter,
  * Json-Feld, createMany, Transaktion und onDelete: Cascade, die die Mock-Tests nicht abdecken.
  */
 const dir = mkdtempSync(path.join(tmpdir(), "vokabeltrainer-test-"));
@@ -17,9 +17,15 @@ let prisma: Prisma;
 
 beforeAll(async () => {
   ({ prisma } = await import("@/lib/prisma"));
-  const sql = readFileSync(path.resolve(__dirname, "../prisma/migrations/20261129000000_init/migration.sql"), "utf8");
-  for (const stmt of sql.split(/;\s*$/m).map((s) => s.trim()).filter(Boolean)) {
-    await prisma.$executeRawUnsafe(stmt);
+  const migrationsDir = path.resolve(__dirname, "../prisma/migrations");
+  const migrations = readdirSync(migrationsDir)
+    .filter((d) => /^\d{14}_/.test(d))
+    .sort();
+  for (const migration of migrations) {
+    const sql = readFileSync(path.join(migrationsDir, migration, "migration.sql"), "utf8");
+    for (const stmt of sql.split(/;\s*$/m).map((s) => s.trim()).filter(Boolean)) {
+      await prisma.$executeRawUnsafe(stmt);
+    }
   }
 });
 
@@ -69,6 +75,12 @@ describe("database integration", () => {
     expect(r).toMatchObject({ correct: true, box: 2 });
     await answer(jsonReq("/x", "POST", { vocabId: vocabs[1].id, mode: "test", answers: { meaning: "oder" } }));
 
+    // Antwort-Log speichert das Fach nach der Antwort (Statistik "Fächer über die Zeit")
+    expect((await prisma.attempt.findMany({ orderBy: { createdAt: "asc" }, select: { mode: true, box: true } })).map((a) => [a.mode, a.box])).toEqual([
+      ["leitner", 2],
+      ["test", 1],
+    ]);
+
     const stored = await prisma.vocab.findUniqueOrThrow({ where: { id: servus.id } });
     expect(stored).toMatchObject({ box: 2, correctCount: 1 });
     expect(stored.lastAskedAt).toBeInstanceOf(Date);
@@ -83,6 +95,15 @@ describe("database integration", () => {
 
     const { GET: overview } = await import("@/app/api/overview/route");
     expect(await (await overview(makeReq("/api/overview?language=latein"))).json()).toMatchObject({ total: 2, boxes: [1, 1, 0, 0, 0], due: 1, errors: 1 });
+
+    const { GET: stats } = await import("@/app/api/stats/route");
+    const st = await (await stats(makeReq("/api/stats?language=latein&days=7"))).json();
+    expect(st.streak).toEqual({ current: 1, longest: 1, practicedToday: true });
+    expect(st.totals).toEqual({ attempts: 2, correct: 1 });
+    expect(st.days).toHaveLength(7);
+    expect(st.days.at(-1)).toMatchObject({ attempts: 2, correct: 1, vocabs: 2, boxes: [1, 1, 0, 0, 0] });
+    expect(st.lessons).toEqual([expect.objectContaining({ id: lesson.id, count: 2, boxes: [1, 1, 0, 0, 0], attempts: 2, correct: 1 })]);
+    expect((await stats(makeReq(`/api/stats?language=englisch&lessonId=${lesson.id}`))).status).toBe(404);
 
     const { DELETE: removeTextbook } = await import("@/app/api/textbooks/[id]/route");
     expect((await removeTextbook(makeReq("/x"), params({ id: tb.id }))).status).toBe(204);

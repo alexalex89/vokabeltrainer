@@ -122,7 +122,7 @@ describe("POST /api/practice/answer", () => {
     const data = mockPrisma.vocab.update.mock.calls[0][0].data;
     expect(data).toMatchObject({ box: 3, correctCount: { increment: 1 } });
     expect(data.lastAskedAt).toBeInstanceOf(Date);
-    expect(mockPrisma.attempt.create).toHaveBeenCalledWith({ data: { vocabId: "v1", mode: "leitner", correct: true } });
+    expect(mockPrisma.attempt.create).toHaveBeenCalledWith({ data: { vocabId: "v1", mode: "leitner", correct: true, box: 3 } });
     expect(mockPrisma.$transaction).toHaveBeenCalledWith(["update", "create"]);
   });
 
@@ -133,6 +133,7 @@ describe("POST /api/practice/answer", () => {
     ).json();
     expect(body).toMatchObject({ correct: false, box: 1 });
     expect(mockPrisma.vocab.update.mock.calls[0][0].data).toMatchObject({ box: 1, wrongCount: { increment: 1 } });
+    expect(mockPrisma.attempt.create).toHaveBeenCalledWith({ data: { vocabId: "v1", mode: "leitner", correct: false, box: 1 } });
   });
 
   it("test and errors mode do not change box or lastAskedAt", async () => {
@@ -145,7 +146,7 @@ describe("POST /api/practice/answer", () => {
       expect(body.box).toBe(4);
       const data = mockPrisma.vocab.update.mock.calls[0][0].data;
       expect(data).toEqual({ wrongCount: { increment: 1 } });
-      expect(mockPrisma.attempt.create).toHaveBeenCalledWith({ data: { vocabId: "v1", mode, correct: false } });
+      expect(mockPrisma.attempt.create).toHaveBeenCalledWith({ data: { vocabId: "v1", mode, correct: false, box: 4 } });
     }
   });
 });

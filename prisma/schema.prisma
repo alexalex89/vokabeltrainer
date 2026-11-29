@@ -65,6 +65,8 @@ model Attempt {
   vocab     Vocab    @relation(fields: [vocabId], references: [id], onDelete: Cascade)
   mode      String /// "leitner" | "test" | "errors"
   correct   Boolean
+  /// Fach nach dieser Antwort (Statistik "Fächer über die Zeit"); null bei älteren Antworten.
+  box       Int?
   createdAt DateTime @default(now())
 
   @@index([vocabId, createdAt])
