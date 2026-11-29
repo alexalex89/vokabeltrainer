@@ -40,6 +40,25 @@ describe("api()", () => {
     expect(err.kind).toBe("session");
   });
 
+  it("reports missing rights from the app itself without offering a new login (ALE-90)", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ error: "Forbidden", details: "Die Verwaltung ist nur für Admins." }), {
+        status: 403,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    const err = await failure(api("/api/textbooks"));
+    expect(err).not.toBeInstanceOf(ReloadableError);
+    expect(err.message).toBe("Die Verwaltung ist nur für Admins.");
+  });
+
+  it("still treats a JSON 403 that is not ours as an expired login", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: "Unauthorized" }), { status: 403 }));
+    const err = await failure(api("/api/x"));
+    expect(err).toBeInstanceOf(ReloadableError);
+    expect(err.kind).toBe("session");
+  });
+
   it("reports a missing connection when fetch itself fails", async () => {
     fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
     const err = await failure(api("/api/x"));

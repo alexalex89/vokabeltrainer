@@ -22,7 +22,8 @@ interface Overview {
 // text-base unter md: iOS zoomt bei Schrift unter 16 px beim Antippen hinein
 const selectClass = "h-11 w-full rounded-md border bg-transparent px-2 text-base md:h-9 md:text-sm";
 
-export function Home() {
+/** `canManage`: Link zur Verwaltung anbieten (nur Rolle Admin). */
+export function Home({ canManage = false }: { canManage?: boolean }) {
   const [language, setLanguage] = useState<Language>("latein");
   const [overview, setOverview] = useState<Overview | null>(null);
   const [error, setError] = useState<Error | null>(null);
@@ -79,10 +80,15 @@ export function Home() {
       {overview && overview.total === 0 && (
         <Card>
           <CardContent className="py-6">
-            Noch keine Vokabeln für {LANGUAGE_LABELS[language]}.{" "}
-            <Link href="/admin" className="underline">
-              Jetzt Vokabeln anlegen
-            </Link>
+            Noch keine Vokabeln für {LANGUAGE_LABELS[language]}.
+            {canManage && (
+              <>
+                {" "}
+                <Link href="/admin" className="underline">
+                  Jetzt Vokabeln anlegen
+                </Link>
+              </>
+            )}
           </CardContent>
         </Card>
       )}

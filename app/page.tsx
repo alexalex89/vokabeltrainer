@@ -1,5 +1,6 @@
 import { Home } from "@/components/home/home";
+import { canManageRequest } from "@/lib/auth";
 
-export default function Page() {
-  return <Home />;
+export default async function Page() {
+  return <Home canManage={await canManageRequest()} />;
 }

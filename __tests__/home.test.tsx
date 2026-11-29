@@ -44,6 +44,16 @@ describe("Home streak", () => {
     expect(screen.queryByTestId("home-streak")).not.toBeInTheDocument();
   });
 
+  it("offers to add vocabs only to admins (ALE-90)", async () => {
+    fetchMock.mockImplementation(async () => json(overview({ current: 0, longest: 0, practicedToday: false })));
+    const { unmount } = render(<Home />);
+    expect(await screen.findByText(/Noch keine Vokabeln für Latein/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Jetzt Vokabeln anlegen" })).not.toBeInTheDocument();
+    unmount();
+    render(<Home canManage />);
+    expect(await screen.findByRole("link", { name: "Jetzt Vokabeln anlegen" })).toHaveAttribute("href", "/admin");
+  });
+
   it("offers a new login when the session expired", async () => {
     fetchMock.mockResolvedValue({ type: "opaqueredirect", ok: false, status: 0 });
     render(<Home />);

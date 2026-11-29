@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { NavLinks } from "@/components/nav-links";
 import { ServiceWorkerRegister } from "@/components/sw-register";
+import { canManageRequest } from "@/lib/auth";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -21,7 +22,8 @@ export const viewport: Viewport = {
   interactiveWidget: "resizes-content",
 };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const canManage = await canManageRequest();
   return (
     <html lang="de">
       <head>
@@ -29,7 +31,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       </head>
       <body className="min-h-dvh antialiased">
         <header className="border-b pt-[env(safe-area-inset-top)]">
-          <NavLinks />
+          <NavLinks canManage={canManage} />
         </header>
         <main className="mx-auto max-w-3xl pt-4 pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] sm:pt-6">
           {children}

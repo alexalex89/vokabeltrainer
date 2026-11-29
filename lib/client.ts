@@ -22,7 +22,12 @@ export async function api<T>(url: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new ReloadableError("offline", "Keine Verbindung zum Server. Bitte prüfe die Internetverbindung.");
   }
-  // Eigene API-Routen antworten nie mit 401/403. Ein Proxy kann bei fetch statt umzuleiten auch so antworten.
+  // Fehlende Verwaltungsrechte meldet die App (proxy.ts) als 403 mit error "Forbidden". Jede andere 401/403
+  // kommt vom Login-Proxy, der bei fetch statt umzuleiten auch so antworten kann.
+  if (res.status === 403) {
+    const forbidden = await forbiddenDetails(res);
+    if (forbidden) throw new Error(forbidden);
+  }
   if (res.type === "opaqueredirect" || res.status === 401 || res.status === 403) {
     throw new ReloadableError("session", "Deine Anmeldung ist abgelaufen.");
   }
@@ -38,6 +43,15 @@ export async function api<T>(url: string, init?: RequestInit): Promise<T> {
   }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
+}
+
+async function forbiddenDetails(res: Response): Promise<string | null> {
+  try {
+    const body = await res.clone().json();
+    return body?.error === "Forbidden" && typeof body.details === "string" ? body.details : null;
+  } catch {
+    return null;
+  }
 }
 
 export function jsonInit(method: string, body: unknown): RequestInit {

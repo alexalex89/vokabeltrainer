@@ -4,7 +4,9 @@ services:
     build: .
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      # Nur lokal: Die Rollen kommen aus dem Header Remote-Role des Login-Proxys. Wer den Port am Proxy vorbei
+      # erreicht, kann ihn selbst setzen. Im Betrieb den Port nicht veröffentlichen (siehe README, Anmeldung).
+      - "127.0.0.1:3000:3000"
     environment:
       DATABASE_URL: file:/data/vokabeltrainer.db
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}

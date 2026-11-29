@@ -14,6 +14,22 @@ for i in $(seq 1 60); do
     [ "$page" = "200" ] || { echo "start page returned $page"; exit 1; }
     overview=$(curl -fsS 'http://127.0.0.1:3999/api/overview?language=latein')
     echo "overview: $overview"
+    # Rollen (ALE-90): proxy.ts muss im Standalone-Image aktiv sein. Ohne -f, weil 403 hier erwartet ist.
+    status() { curl -sS --path-as-is -o /tmp/smoke-body.$$ -w '%{http_code}' "$@"; }
+    code=$(status http://127.0.0.1:3999/api/textbooks)
+    [ "$code" = "403" ] && grep -q Forbidden /tmp/smoke-body.$$ || { echo "admin api without role returned $code"; exit 1; }
+    code=$(status -H 'Remote-Role: Vokabeln' http://127.0.0.1:3999/api/textbooks)
+    [ "$code" = "403" ] || { echo "admin api with role Vokabeln returned $code"; exit 1; }
+    code=$(status -H 'Remote-Role: Admin' http://127.0.0.1:3999/api/textbooks)
+    [ "$code" = "200" ] || { echo "admin api with role Admin returned $code"; exit 1; }
+    for p in /%61pi/textbooks /api%2Ftextbooks /%2561pi/textbooks /API/textbooks /api//textbooks; do
+      code=$(status "http://127.0.0.1:3999$p")
+      [ "$code" != "200" ] || { echo "admin api path $p bypassed the role check"; exit 1; }
+    done
+    code=$(status http://127.0.0.1:3999/admin)
+    [ "$code" = "200" ] && grep -q "Keine Berechtigung" /tmp/smoke-body.$$ || { echo "admin page without role returned $code without notice"; exit 1; }
+    rm -f /tmp/smoke-body.$$
+    echo "roles: ok"
     # PWA: public/ muss im Image landen
     manifest=$(curl -fsS http://127.0.0.1:3999/manifest.webmanifest)
     case "$manifest" in *standalone*) ;; *) echo "manifest missing or without standalone"; exit 1 ;; esac

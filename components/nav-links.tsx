@@ -5,8 +5,8 @@ import { usePathname } from "next/navigation";
 
 const linkClass = "inline-flex min-h-11 shrink-0 items-center text-muted-foreground hover:text-foreground aria-[current=page]:text-foreground aria-[current=page]:font-medium";
 
-/** Hauptnavigation; auf schmalen Bildschirmen mit kurzen Labels, damit sie nicht umbricht. */
-export function NavLinks() {
+/** Hauptnavigation; auf schmalen Bildschirmen mit kurzen Labels, damit sie nicht umbricht. Verwalten nur mit `canManage`. */
+export function NavLinks({ canManage = false }: { canManage?: boolean }) {
   const pathname = usePathname() ?? "";
   const current = (active: boolean) => (active ? ("page" as const) : undefined);
   const learning = pathname === "/" || pathname.startsWith("/lernen");
@@ -22,10 +22,12 @@ export function NavLinks() {
       <Link href="/statistik" className={linkClass} aria-current={current(pathname.startsWith("/statistik"))}>
         Statistik
       </Link>
-      <Link href="/admin" className={linkClass} aria-label="Vokabeln verwalten" aria-current={current(pathname.startsWith("/admin"))}>
-        <span className="hidden sm:inline">Vokabeln verwalten</span>
-        <span className="sm:hidden">Verwalten</span>
-      </Link>
+      {canManage && (
+        <Link href="/admin" className={linkClass} aria-label="Vokabeln verwalten" aria-current={current(pathname.startsWith("/admin"))}>
+          <span className="hidden sm:inline">Vokabeln verwalten</span>
+          <span className="sm:hidden">Verwalten</span>
+        </Link>
+      )}
     </nav>
   );
 }
