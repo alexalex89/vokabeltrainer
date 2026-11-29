@@ -36,11 +36,13 @@ const LATIN_ITEM = {
     wortart: { type: "string", enum: ["verb", "substantiv", "sonstige"] },
     stammformen: {
       ...nullableString,
-      description: "Nur bei Verben: die weiteren Stammformen OHNE das Lemma, kommagetrennt (z. B. 'laudō, laudāvī, laudātum'); sonst null.",
+      description:
+        "Nur bei Verben und nur wenn auf dem Foto angegeben: genau die dort genannten Stammformen OHNE das Lemma, kommagetrennt (z. B. 'moneō' oder 'laudō, laudāvī, laudātum'); nichts ergänzen; sonst null.",
     },
     genitiv: {
       ...nullableString,
-      description: "Nur bei Substantiven: der VOLLE Genitiv Singular (z. B. 'servī', nicht '-ī'); sonst null.",
+      description:
+        "Nur bei Substantiven und nur wenn auf dem Foto angegeben: der VOLLE Genitiv Singular (z. B. 'servī', nicht '-ī'); steht kein Genitiv auf dem Foto, null.",
     },
     genus: { type: ["string", "null"], enum: ["m", "f", "n", null], description: "Nur bei Substantiven, sonst null." },
     beispiel,
@@ -81,12 +83,13 @@ export function buildPrompt(language: Language, layoutHint: string): string {
   const lines = [
     `Du extrahierst Vokabeln (${lang}–Deutsch) aus dem Foto einer Schulbuch-Vokabelseite.`,
     "Übernimm jede Vokabel der Seite genau einmal, in der Reihenfolge des Buchs. Erfinde nichts; unleserliche Einträge lässt du weg.",
+    "Ergänze keine Formen aus deinem Wissen: Was nicht auf dem Foto steht, ist null.",
     "Bedeutungen sind die deutschen Übersetzungen. Beispielsätze, Wendungen und Erläuterungen gehören ausschließlich in 'beispiel'.",
   ];
   if (language === "latein") {
     lines.push(
-      "Substantive: voller Genitiv Singular (Abkürzungen wie '-ī' ausschreiben) und Genus m/f/n.",
-      "Verben: Stammformen ohne das Lemma selbst, kommagetrennt. Längenzeichen wie im Buch übernehmen.",
+      "Substantive: Genus m/f/n. Genitiv Singular nur, wenn er auf dem Foto steht; eine Abkürzung wie '-ī' dann voll ausschreiben.",
+      "Verben: Stammformen nur, wenn sie auf dem Foto stehen, und nur die dort genannten (steht nur 'moneō', dann nur 'moneō'); ohne das Lemma selbst, kommagetrennt. Längenzeichen wie im Buch übernehmen.",
     );
   } else {
     lines.push("Unregelmäßige Verben: Simple Past und Past Participle angeben; alternative Formen mit '/' trennen.");
