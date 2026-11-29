@@ -56,9 +56,9 @@ Fehlerliste, Statistik und Lernserie sowie Foto- und CSV-Import.
   einem Verb nur „moneō“, wird nur diese Form erwartet; nennt es bei einem Substantiv nur das Genus,
   bleibt der Genitiv leer.
 - Stammformen werden ohne den angezeigten Begriff hinterlegt („moneō“ oder „laudō, laudāvī,
-  laudātum“). Ein
-  abgekürzter Genitiv („-ī“) akzeptiert die Abkürzung oder eine ausgeschriebene Form, die mit dem
-  Wortanfang des Begriffs (ohne die letzten zwei Buchstaben) beginnt und auf die Endung endet.
+  laudātum“). Ein abgekürzter Genitiv („-ī“) akzeptiert die Abkürzung oder eine ausgeschriebene
+  Form, die mit dem Wortanfang des Begriffs (ohne die letzten zwei Buchstaben) beginnt und auf die
+  Endung endet.
 - Pflichtfelder ohne hinterlegten Wert (z. B. ein Verb ohne Stammformen) werden nicht abgefragt.
 - Das Genus wird über die Auswahl m/f/n abgefragt, alles andere wird eingetippt.
 - Bedeutungen werden durch Komma oder Semikolon getrennt. Kommas in Klammern gehören zur
