@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import { Home } from "@/components/home/home";
 import { DesignProvider } from "@/components/design/design-provider";
 
@@ -71,6 +71,42 @@ describe("Home streak", () => {
     render(<Home />);
     expect(await screen.findByText(details)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Neu anmelden" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Home: Einprägen and Abfragen (ALE-96)", () => {
+  const fetchMock = vi.fn();
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const withLessons = {
+    ...overview({ current: 0, longest: 0, practicedToday: false }, 5),
+    lessons: [
+      { id: "l1", name: "Lektion 1", textbookName: "Buch A", count: 3 },
+      { id: "l2", name: "Lektion 2", textbookName: "Buch A", count: 2 },
+    ],
+  };
+
+  it("offers to study a visible lesson, without changing the progress", async () => {
+    fetchMock.mockResolvedValue(json(withLessons));
+    render(<Home />);
+    expect(await screen.findByText("Einprägen")).toBeInTheDocument();
+    expect(screen.getByText(/Ändert deinen Lernstand nicht/)).toBeInTheDocument();
+    const select = screen.getByRole("combobox", { name: "Lektion zum Einprägen" });
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Buch A – Lektion 1 (3)", "Buch A – Lektion 2 (2)"]);
+    expect(screen.getByRole("link", { name: "Lektion ansehen" })).toHaveAttribute("href", "/einpraegen?language=latein&lessonId=l1");
+    fireEvent.change(select, { target: { value: "l2" } });
+    expect(screen.getByRole("link", { name: "Lektion ansehen" })).toHaveAttribute("href", "/einpraegen?language=latein&lessonId=l2");
+  });
+
+  it("calls the Leitner card Abfragen (Karteikasten)", async () => {
+    fetchMock.mockResolvedValue(json(withLessons));
+    render(<Home />);
+    expect(await screen.findByText("Abfragen (Karteikasten)")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "5 fällige Vokabeln abfragen" })).toHaveAttribute("href", "/lernen?language=latein&mode=leitner");
   });
 });
 

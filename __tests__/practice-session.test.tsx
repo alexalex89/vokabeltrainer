@@ -54,6 +54,7 @@ describe("PracticeSession", () => {
     render(<PracticeSession language="latein" mode="leitner" />);
     expect(await screen.findByTestId("prompt")).toHaveTextContent("servus");
     expect(fetchMock.mock.calls[0][0]).toBe("/api/practice?language=latein&mode=leitner");
+    expect(screen.getByText("Abfragen (Karteikasten)")).toBeInTheDocument(); // ALE-96: eindeutig vom Einprägen getrennt
 
     fireEvent.change(screen.getByLabelText("Bedeutung (Deutsch)"), { target: { value: "Sklave" } });
     fireEvent.change(screen.getByLabelText("Genitiv"), { target: { value: "servi" } });

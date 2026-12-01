@@ -104,6 +104,10 @@ describe("NavLinks", () => {
     const { unmount } = render(<NavLinks />);
     expect(screen.getByRole("link", { name: "Lernen" })).toHaveAttribute("aria-current", "page");
     unmount();
+    pathname.current = "/einpraegen"; // ALE-96: Einprägen gehört zum Lernen
+    const second = render(<NavLinks />);
+    expect(screen.getByRole("link", { name: "Lernen" })).toHaveAttribute("aria-current", "page");
+    second.unmount();
     pathname.current = "/admin/lektion/l1";
     render(<NavLinks canManage />);
     expect(screen.getByRole("link", { name: "Vokabeln verwalten" })).toHaveAttribute("aria-current", "page");
