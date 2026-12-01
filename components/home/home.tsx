@@ -32,6 +32,7 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
   const [error, setError] = useState<Error | null>(null);
   const [leitnerLesson, setLeitnerLesson] = useState("");
   const [testLesson, setTestLesson] = useState("");
+  const [studyLesson, setStudyLesson] = useState("");
   const { design } = useDesign();
 
   useEffect(() => {
@@ -43,6 +44,7 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
         setError(null);
         setLeitnerLesson("");
         setTestLesson(o.lessons[0]?.id ?? "");
+        setStudyLesson(o.lessons.find((l) => l.count > 0)?.id ?? "");
       })
       .catch((e: Error) => !cancelled && setError(e));
     return () => {
@@ -129,12 +131,33 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
             </CardContent>
           </Card>
 
+          {/* ALE-96: erst ansehen und einprägen, dann abfragen */}
           <Card>
             <CardHeader>
-              <CardTitle>Lernen</CardTitle>
+              <CardTitle>Einprägen</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
-              <select className={selectClass} value={leitnerLesson} onChange={(e) => setLeitnerLesson(e.target.value)} aria-label="Lektion für Lernen">
+              <p className="text-sm text-muted-foreground">Vokabeln einer Lektion ansehen und abdecken – wie im Buch. Ändert deinen Lernstand nicht.</p>
+              <select className={selectClass} value={studyLesson} onChange={(e) => setStudyLesson(e.target.value)} aria-label="Lektion zum Einprägen">
+                {/* Leere Lektionen gibt es nichts einzuprägen */}
+                {overview.lessons.filter((l) => l.count > 0).map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.textbookName} – {l.name} ({l.count})
+                  </option>
+                ))}
+              </select>
+              <Button asChild variant="secondary" className="h-11 w-full md:h-9">
+                <Link href={`/einpraegen?language=${language}&lessonId=${encodeURIComponent(studyLesson)}`}>Lektion ansehen</Link>
+              </Button>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Abfragen (Karteikasten)</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <select className={selectClass} value={leitnerLesson} onChange={(e) => setLeitnerLesson(e.target.value)} aria-label="Lektion für Abfragen">
                 <option value="">Alle Lektionen</option>
                 {overview.lessons.map((l) => (
                   <option key={l.id} value={l.id}>
@@ -144,7 +167,7 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
               </select>
               <Button asChild className={cn("h-11 w-full md:h-9", overview.due === 0 && !leitnerLesson && "pointer-events-none opacity-50")}>
                 <Link href={link("leitner", leitnerLesson)}>
-                  {leitnerLesson ? "Fällige Vokabeln lernen" : `${overview.due} fällige Vokabeln lernen`}
+                  {leitnerLesson ? "Fällige Vokabeln abfragen" : `${overview.due} fällige Vokabeln abfragen`}
                 </Link>
               </Button>
             </CardContent>

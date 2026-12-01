@@ -2,11 +2,11 @@ import { NextResponse, type NextRequest } from "next/server";
 import { canManage } from "@/lib/auth";
 
 /**
- * Pfade, die Lernen und Statistik brauchen, plus Health-Check und Design-Wahl (ALE-89, gibt keine Rechte). Alles andere unter /api ist Verwaltung
+ * Pfade, die Lernen, Einprägen (ALE-96) und Statistik brauchen, plus Health-Check und Design-Wahl (ALE-89, gibt keine Rechte). Alles andere unter /api ist Verwaltung
  * und nur mit der Rolle "Admin" erlaubt (deny-by-default: neue Routen sind automatisch geschützt).
  * Mutationen außerhalb von /api (z. B. Server Actions) erfasst dieser Proxy nicht, siehe lib/auth.ts.
  */
-export const LEARNING_API_PATHS: readonly string[] = ["/api/design", "/api/health", "/api/overview", "/api/practice", "/api/practice/answer", "/api/stats"];
+export const LEARNING_API_PATHS: readonly string[] = ["/api/design", "/api/health", "/api/overview", "/api/practice", "/api/practice/answer", "/api/stats", "/api/study"];
 
 export function proxy(req: NextRequest) {
   if (LEARNING_API_PATHS.includes(req.nextUrl.pathname) || canManage(req.headers)) return NextResponse.next();

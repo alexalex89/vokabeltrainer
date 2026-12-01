@@ -22,6 +22,8 @@ export const NO_USER_MESSAGE =
 
 export const LESSON_NOT_RELEASED_MESSAGE = "Diese Vokabel ist nicht mehr verfügbar: Die Lektion wurde gesperrt oder gelöscht. Beende die Übung und wähle eine andere Lektion.";
 
+export const LESSON_NOT_VISIBLE_MESSAGE = "Diese Lektion gibt es nicht oder sie ist für dich nicht freigeschaltet. Wähle auf der Startseite eine andere Lektion.";
+
 /** 403 mit `error: "Forbidden"` zeigt lib/client.ts als Meldung an, nicht als abgelaufene Anmeldung. */
 export function noUser() {
   return NextResponse.json({ error: "Forbidden", details: NO_USER_MESSAGE }, { status: 403 });

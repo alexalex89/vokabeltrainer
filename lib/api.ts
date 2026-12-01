@@ -6,8 +6,9 @@ export function badRequest(details: string) {
   return NextResponse.json({ error: "Validation error", details }, { status: 400 });
 }
 
-export function notFound() {
-  return NextResponse.json({ error: "Not found" }, { status: 404 });
+/** `details` (optional) zeigt lib/client.ts als Meldung an. */
+export function notFound(details?: string) {
+  return NextResponse.json(details ? { error: "Not found", details } : { error: "Not found" }, { status: 404 });
 }
 
 export function serverError(error: unknown) {

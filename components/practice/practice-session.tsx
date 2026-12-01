@@ -26,7 +26,7 @@ interface AnswerResult {
   solution: { example: string | null };
 }
 
-const MODE_TITLES: Record<Mode, string> = { leitner: "Lernen", test: "Testmodus", errors: "Fehlerliste" };
+const MODE_TITLES: Record<Mode, string> = { leitner: "Abfragen (Karteikasten)", test: "Testmodus", errors: "Fehlerliste" };
 
 /** Knöpfe nehmen beim Antippen keinen Fokus: das Textfeld behält ihn, die Bildschirmtastatur bleibt offen. */
 const keepFocus = (e: React.MouseEvent) => e.preventDefault();

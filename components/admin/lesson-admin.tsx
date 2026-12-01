@@ -8,6 +8,7 @@ import { ReviewTable } from "@/components/admin/review-table";
 import { VocabFields, emptyEditable, toEditable, toPayload, type EditableVocab } from "@/components/admin/vocab-fields";
 import { api, jsonInit } from "@/lib/client";
 import { downscaleImage } from "@/lib/image-resize";
+import { bookForms } from "@/lib/study";
 import { toDraft } from "@/lib/vocab-input";
 import { LANGUAGE_LABELS, type Language, type VocabDraft } from "@/lib/types";
 
@@ -189,10 +190,7 @@ export function LessonAdmin({ lessonId }: { lessonId: string }) {
                   <div className="min-w-0">
                     <div className="font-medium break-words">
                       {d.term}
-                      {d.stemForms && <span className="font-normal text-muted-foreground">, {d.stemForms}</span>}
-                      {d.genitive && <span className="font-normal text-muted-foreground">, {d.genitive}</span>}
-                      {d.genus && <span className="font-normal text-muted-foreground"> {d.genus}.</span>}
-                      {d.irregular && <span className="font-normal text-muted-foreground"> – {d.simplePast} – {d.pastParticiple}</span>}
+                      <span className="font-normal text-muted-foreground">{bookForms(d)}</span>
                     </div>
                     <div className="text-sm text-muted-foreground break-words">{d.meanings.join(", ")}</div>
                     {d.example && <div className="text-xs italic text-muted-foreground break-words">{d.example}</div>}
