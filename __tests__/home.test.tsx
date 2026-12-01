@@ -87,6 +87,7 @@ describe("Home: Einprägen and Abfragen (ALE-96)", () => {
     lessons: [
       { id: "l1", name: "Lektion 1", textbookName: "Buch A", count: 3 },
       { id: "l2", name: "Lektion 2", textbookName: "Buch A", count: 2 },
+      { id: "l3", name: "Lektion 3", textbookName: "Buch A", count: 0 },
     ],
   };
 

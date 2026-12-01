@@ -44,7 +44,7 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
         setError(null);
         setLeitnerLesson("");
         setTestLesson(o.lessons[0]?.id ?? "");
-        setStudyLesson(o.lessons[0]?.id ?? "");
+        setStudyLesson(o.lessons.find((l) => l.count > 0)?.id ?? "");
       })
       .catch((e: Error) => !cancelled && setError(e));
     return () => {
@@ -139,7 +139,8 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
             <CardContent className="space-y-3">
               <p className="text-sm text-muted-foreground">Vokabeln einer Lektion ansehen und abdecken – wie im Buch. Ändert deinen Lernstand nicht.</p>
               <select className={selectClass} value={studyLesson} onChange={(e) => setStudyLesson(e.target.value)} aria-label="Lektion zum Einprägen">
-                {overview.lessons.map((l) => (
+                {/* Leere Lektionen gibt es nichts einzuprägen */}
+                {overview.lessons.filter((l) => l.count > 0).map((l) => (
                   <option key={l.id} value={l.id}>
                     {l.textbookName} – {l.name} ({l.count})
                   </option>
