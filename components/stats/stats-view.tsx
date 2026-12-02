@@ -6,7 +6,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ErrorMessage } from "@/components/error-message";
 import { api } from "@/lib/client";
 import { formatDay, type DayActivity, type Streak, type Tally } from "@/lib/stats";
-import { LANGUAGES, LANGUAGE_LABELS, type Language } from "@/lib/types";
+import { LANGUAGE_LABELS, type Language } from "@/lib/types";
+import { NO_SUBJECTS_MESSAGE, useLearnerLanguages } from "@/components/learner-languages";
 import { cn } from "@/lib/utils";
 
 interface Stats {
@@ -32,9 +33,14 @@ function plural(n: number, one: string, many: string) {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/** Statistik; `endpoint` erlaubt der Benutzerverwaltung (ALE-91), die Statistik eines Benutzers zu zeigen. */
-export function StatsView({ endpoint = "/api/stats" }: { endpoint?: string } = {}) {
-  const [language, setLanguage] = useState<Language>("latein");
+/**
+ * Statistik; `endpoint` erlaubt der Benutzerverwaltung (ALE-91), die Statistik eines Benutzers zu zeigen.
+ * Fächer: die des angemeldeten Benutzers (`/api/me`, ALE-97) oder fest vorgegeben (`languages`, Benutzerverwaltung).
+ */
+export function StatsView({ endpoint = "/api/stats", languages: fixedLanguages }: { endpoint?: string; languages?: readonly Language[] } = {}) {
+  const { languages, error: languagesError } = useLearnerLanguages(fixedLanguages);
+  const [chosen, setLanguage] = useState<Language | null>(null);
+  const language = chosen && languages?.includes(chosen) ? chosen : (languages?.[0] ?? null);
   const [lessonId, setLessonId] = useState("");
   const [days, setDays] = useState<number>(30);
   const [stats, setStats] = useState<(Stats & { query: string }) | null>(null);
@@ -45,6 +51,7 @@ export function StatsView({ endpoint = "/api/stats" }: { endpoint?: string } = {
   const stale = stats !== null && stats.query !== query;
 
   useEffect(() => {
+    if (!language) return;
     let cancelled = false;
     api<Stats>(`${endpoint}?${query}`)
       .then((s) => {
@@ -61,7 +68,7 @@ export function StatsView({ endpoint = "/api/stats" }: { endpoint?: string } = {
     return () => {
       cancelled = true;
     };
-  }, [endpoint, query]);
+  }, [endpoint, query, language]);
 
   const switchLanguage = (l: Language) => {
     if (l === language) return;
@@ -73,12 +80,15 @@ export function StatsView({ endpoint = "/api/stats" }: { endpoint?: string } = {
   return (
     <div className="space-y-6">
       <div className="flex gap-2" role="tablist">
-        {LANGUAGES.map((l) => (
+        {(languages ?? []).map((l) => (
           <Button key={l} role="tab" className="h-11 md:h-9" aria-selected={language === l} variant={language === l ? "default" : "outline"} onClick={() => switchLanguage(l)}>
             {LANGUAGE_LABELS[l]}
           </Button>
         ))}
       </div>
+
+      {languagesError && <ErrorMessage error={languagesError} />}
+      {languages && languages.length === 0 && <p className="text-muted-foreground">{NO_SUBJECTS_MESSAGE}</p>}
 
       {error && (
         <ErrorMessage error={error}>

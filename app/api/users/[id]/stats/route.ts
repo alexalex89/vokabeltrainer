@@ -1,6 +1,6 @@
 import { badRequest, notFound, serverError, type RouteParams } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
-import { isLanguage } from "@/lib/types";
+import { LANGUAGES, isLanguage } from "@/lib/types";
 import { loadStats, parseDays } from "@/lib/user-stats";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -11,7 +11,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
   const { id } = await params;
   const sp = req.nextUrl.searchParams;
   const language = sp.get("language");
-  if (!isLanguage(language)) return badRequest("language must be latein or englisch");
+  if (!isLanguage(language)) return badRequest(`language must be one of: ${LANGUAGES.join(", ")}`);
   const days = parseDays(sp.get("days"));
   if (days === null) return badRequest("days must be an integer from 7 to 365");
   const lessonId = sp.get("lessonId") || null;

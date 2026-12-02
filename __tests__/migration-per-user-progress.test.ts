@@ -82,7 +82,8 @@ afterAll(async () => {
 
 describe(`migration ${MIGRATION}`, () => {
   it("creates the placeholder user for the shared progress", async () => {
-    expect(await db.user.findMany()).toEqual([
+    // Explizites select: der aktuelle Client kennt schon Spalten späterer Migrationen (z. B. classId, ALE-97)
+    expect(await db.user.findMany({ select: { id: true, remoteUser: true, displayName: true, isAdmin: true } })).toEqual([
       expect.objectContaining({ id: "legacy", remoteUser: null, displayName: "Bisheriger Lernstand", isAdmin: false }),
     ]);
   });

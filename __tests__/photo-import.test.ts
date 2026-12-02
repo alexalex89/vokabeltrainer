@@ -27,7 +27,7 @@ function assertStrict(schema: JsonSchema, path = "$") {
 }
 
 describe("buildSchema", () => {
-  for (const language of ["latein", "englisch"] as const) {
+  for (const language of ["latein", "englisch", "franzoesisch"] as const) {
     it(`${language}: root object with vokabeln array, strict on all levels`, () => {
       const schema = buildSchema(language) as unknown as JsonSchema;
       expect(schema.type).toBe("object");
@@ -73,6 +73,34 @@ describe("buildPrompt", () => {
         "Seitenlayout dieses Schulbuchs: Layout",
       ].join("\n"),
     );
+  });
+});
+
+describe("French (ALE-97)", () => {
+  it("prompt asks for the exact spelling with accents and no invented genus", () => {
+    const p = buildPrompt("franzoesisch", "");
+    expect(p).toMatch(/Französisch–Deutsch/);
+    expect(p).toMatch(/Akzenten/);
+    expect(p).toMatch(/Genus m\/f nur, wenn das Buch es eigens angibt/);
+  });
+
+  it("schema allows only m/f as genus", () => {
+    const item = buildSchema("franzoesisch").properties.vokabeln.items as unknown as { properties: Record<string, { enum?: unknown[] }> };
+    expect(item.properties.genus.enum).toEqual(["m", "f", null]);
+    expect(Object.keys(item.properties)).not.toContain("stammformen");
+  });
+
+  it("maps French items, genus only for nouns", () => {
+    const { drafts, skipped } = mapItems("franzoesisch", [
+      { franzoesisch: "l’école", bedeutungen: ["die Schule"], wortart: "substantiv", genus: "f", beispiel: null },
+      { franzoesisch: "être", bedeutungen: ["sein"], wortart: "verb", genus: "m", beispiel: "Je suis là." },
+      { franzoesisch: "le livre", bedeutungen: ["das Buch"], wortart: "substantiv", genus: "n", beispiel: null },
+    ]);
+    expect(drafts).toEqual([
+      expect.objectContaining({ term: "l’école", wordType: "noun", genus: "f" }),
+      expect.objectContaining({ term: "être", wordType: "verb", genus: null, example: "Je suis là." }),
+    ]);
+    expect(skipped).toEqual([expect.stringMatching(/kein Neutrum/)]);
   });
 });
 

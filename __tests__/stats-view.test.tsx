@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { StatsView } from "@/components/stats/stats-view";
+import { LANGUAGES } from "@/lib/types";
 
 function json(body: unknown) {
   return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -37,7 +38,8 @@ describe("StatsView", () => {
   it("shows streak, accuracy (dash without answers), day labels and the lesson table", async () => {
     render(<StatsView />);
     expect(await screen.findByTestId("streak-current")).toHaveTextContent("3 Tage");
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/stats?language=latein&days=30");
+    // ALE-97: erst die Fächer, dann die Statistik des ersten Fachs
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(["/api/me", "/api/stats?language=latein&days=30"]);
     expect(screen.getByText(/Längste Serie: 5 Tage/)).toBeInTheDocument();
     expect(screen.getByText(/Heute noch nicht geübt/)).toBeInTheDocument();
 
@@ -130,7 +132,17 @@ describe("StatsView", () => {
   });
 
   it("loads from another endpoint for the admin view of a user (ALE-91)", async () => {
-    render(<StatsView endpoint="/api/users/u1/stats" />);
+    render(<StatsView endpoint="/api/users/u1/stats" languages={LANGUAGES} />);
     await waitFor(() => expect(fetchMock.mock.calls[0][0]).toBe("/api/users/u1/stats?language=latein&days=30"));
+    // feste Fächer: kein /api/me, alle drei Tabs
+    expect(fetchMock.mock.calls.map((c) => c[0])).not.toContain("/api/me");
+    expect(screen.getAllByRole("tab")).toHaveLength(3);
+  });
+
+  it("shows only the learner's subjects (ALE-97)", async () => {
+    fetchMock.mockImplementation((url: string) => Promise.resolve(json(url === "/api/me" ? { languages: ["englisch"] } : stats())));
+    render(<StatsView />);
+    await waitFor(() => expect(fetchMock.mock.calls.at(-1)?.[0]).toBe("/api/stats?language=englisch&days=30"));
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Englisch"]);
   });
 });

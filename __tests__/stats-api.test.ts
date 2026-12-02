@@ -37,7 +37,7 @@ const allDates = [...languageAttempts.map((a) => ({ createdAt: a.createdAt })), 
 function setup() {
   mockPrisma.lesson.findMany.mockResolvedValue(lessons);
   mockPrisma.vocab.findMany.mockResolvedValue(vocabs);
-  mockPrisma.user.upsert.mockResolvedValue({ id: "u1" });
+  mockPrisma.user.upsert.mockResolvedValue({ id: "u1", classId: null, schoolClass: null });
   mockPrisma.attempt.findMany.mockImplementation((args: { where: { vocab?: unknown } }) =>
     Promise.resolve(args.where.vocab ? languageAttempts : allDates),
   );
@@ -81,7 +81,7 @@ describe("GET /api/stats", () => {
     ]);
 
     // nur sichtbare Lektionen und eigene Daten (ALE-91)
-    const visible = { lesson: { OR: [{ releasedToAll: true }, { releases: { some: { userId: "u1" } } }], textbook: { language: "latein" } } };
+    const visible = { lesson: { OR: [{ releases: { some: { userId: "u1", granted: true } } }, { AND: [{ releasedToAll: true }, { releases: { none: { userId: "u1", granted: false } } }] }], textbook: { language: "latein" } } };
     expect(mockPrisma.lesson.findMany.mock.calls[0][0].where).toEqual(visible.lesson);
     expect(mockPrisma.vocab.findMany.mock.calls[0][0].where).toEqual(visible);
     expect(mockPrisma.vocab.findMany.mock.calls[0][0].select.progress.where).toEqual({ userId: "u1" });

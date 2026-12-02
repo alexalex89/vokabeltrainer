@@ -31,7 +31,7 @@ describe("/api/lessons/[id]/csv", () => {
   });
 
   it("POST returns drafts and row errors without saving", async () => {
-    mockPrisma.lesson.findUnique.mockResolvedValue({ id: "l1" });
+    mockPrisma.lesson.findUnique.mockResolvedValue({ id: "l1", textbook: { language: "latein" } });
     const csv = "begriff;bedeutungen\net;und\n;fehlt\n";
     const res = await POST(makeReq("/api/lessons/l1/csv", { method: "POST", body: csv }), params({ id: "l1" }));
     const body = await res.json();
@@ -41,6 +41,14 @@ describe("/api/lessons/[id]/csv", () => {
     expect(body.errors).toEqual([expect.objectContaining({ line: 3 })]);
     expect(mockPrisma.vocab.create).not.toHaveBeenCalled();
     expect(mockPrisma.vocab.createMany).not.toHaveBeenCalled();
+  });
+
+  it("POST imports French rows with accents and apostrophes, and flags the neuter (ALE-97)", async () => {
+    mockPrisma.lesson.findUnique.mockResolvedValue({ id: "l1", textbook: { language: "franzoesisch" } });
+    const csv = "begriff;bedeutungen;wortart;stammformen;genitiv;genus\nl’école;die Schule;substantiv;;;f\nle livre;das Buch;substantiv;;;n\n";
+    const body = await (await POST(makeReq("/api/lessons/l1/csv", { method: "POST", body: csv }), params({ id: "l1" }))).json();
+    expect(body.drafts).toEqual([expect.objectContaining({ term: "l’école", meanings: ["die Schule"], genus: "f" })]);
+    expect(body.errors).toEqual([{ line: 3, message: expect.stringMatching(/kein Neutrum/) }]);
   });
 
   it("POST rejects oversized bodies (bytes, by Content-Length or content)", async () => {

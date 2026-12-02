@@ -12,7 +12,7 @@ datasource db {
 model Textbook {
   id         String   @id @default(cuid())
   name       String
-  language   String /// "latein" | "englisch"
+  language   String /// "latein" | "englisch" | "franzoesisch"
   layoutHint String   @default("")
   createdAt  DateTime @default(now())
   lessons    Lesson[]
@@ -29,6 +29,7 @@ model Lesson {
   releasedToAll Boolean         @default(false)
   vocabs        Vocab[]
   releases      LessonRelease[]
+  classReleases ClassLessonRelease[]
 
   @@index([textbookId])
 }
@@ -92,6 +93,9 @@ model User {
   isAdmin     Boolean         @default(false)
   createdAt   DateTime        @default(now())
   lastSeenAt  DateTime        @default(now())
+  /// Klasse (ALE-97): bestimmt Fächer und Standard-Freigaben. Ohne Klasse gilt nur "für alle frei" (wie vor ALE-97).
+  classId     String?
+  schoolClass SchoolClass?    @relation(fields: [classId], references: [id], onDelete: SetNull)
   progress    Progress[]
   attempts    Attempt[]
   releases    LessonRelease[]
@@ -112,14 +116,38 @@ model Progress {
   @@index([vocabId])
 }
 
-/// Einzelfreigabe einer Lektion für einen Benutzer.
+/// Freigabe einer Lektion für einen einzelnen Benutzer, überschreibt Klasse und "für alle frei" (ALE-97):
+/// granted = true erzwingt frei, false erzwingt gesperrt. Ohne Zeile gilt die Freigabe der Klasse.
 model LessonRelease {
   lessonId  String
   lesson    Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  granted   Boolean  @default(true)
   createdAt DateTime @default(now())
 
   @@id([lessonId, userId])
   @@index([userId])
+}
+
+/// Klasse (ALE-97). languages: aktive Fächer als Json-Array von Sprach-Keys ("latein", "englisch", "franzoesisch").
+model SchoolClass {
+  id        String               @id @default(cuid())
+  name      String               @unique
+  languages Json                 @default("[]")
+  createdAt DateTime             @default(now())
+  users     User[]
+  releases  ClassLessonRelease[]
+}
+
+/// Freigabe einer Lektion für alle Benutzer einer Klasse.
+model ClassLessonRelease {
+  classId     String
+  schoolClass SchoolClass @relation(fields: [classId], references: [id], onDelete: Cascade)
+  lessonId    String
+  lesson      Lesson      @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  createdAt   DateTime    @default(now())
+
+  @@id([classId, lessonId])
+  @@index([lessonId])
 }

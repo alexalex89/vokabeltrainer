@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { canManage, remoteDisplayName, remoteUser } from "@/lib/auth";
+import { parseLanguages, type VisibilityContext } from "@/lib/visibility";
 import type { Prisma } from "@/prisma/generated/prisma/client/client";
 
 /**
@@ -8,10 +9,21 @@ import type { Prisma } from "@/prisma/generated/prisma/client/client";
  * ersten Aufruf angelegt. Ohne `Remote-User` gibt es keinen gemeinsamen Lernstand, sondern eine Meldung
  * und keinen Schreibzugriff.
  */
-export interface Learner {
+export interface Learner extends VisibilityContext {
   userId: string;
   /** Rolle "Admin": sieht beim Lernen alle Lektionen, auch nicht freigeschaltete. */
   isAdmin: boolean;
+}
+
+const LEARNER_SELECT = { id: true, classId: true, schoolClass: { select: { languages: true } } } as const;
+
+function toLearner(user: { id: string; classId: string | null; schoolClass: { languages: unknown } | null }, isAdmin: boolean): Learner {
+  return {
+    userId: user.id,
+    isAdmin,
+    classId: user.schoolClass ? user.classId : null,
+    classLanguages: user.schoolClass ? parseLanguages(user.schoolClass.languages) : null,
+  };
 }
 
 /** Id des Platzhalters "Bisheriger Lernstand" aus der Migration ALE-91 (remoteUser = null). */
@@ -43,22 +55,32 @@ export async function resolveLearner(requestHeaders: Headers): Promise<Learner |
       where: { remoteUser: name },
       create: { remoteUser: name, displayName, isAdmin },
       update: { displayName, isAdmin, lastSeenAt: new Date() },
-      select: { id: true },
+      select: LEARNER_SELECT,
     });
-    return { userId: user.id, isAdmin };
+    return toLearner(user, isAdmin);
   } catch (error) {
     // Zwei Erstaufrufe gleichzeitig: der andere hat den Benutzer gerade angelegt.
     if (!isUniqueError(error)) throw error;
-    const user = await prisma.user.findUnique({ where: { remoteUser: name }, select: { id: true } });
+    const user = await prisma.user.findUnique({ where: { remoteUser: name }, select: LEARNER_SELECT });
     if (!user) throw error;
-    return { userId: user.id, isAdmin };
+    return toLearner(user, isAdmin);
   }
 }
 
-/** Lektionen, die ein Benutzer sieht: Admins alle, sonst global oder für ihn freigeschaltete. */
+/**
+ * Lektionen, die ein Benutzer sieht – dieselbe Regel wie `isLessonVisible` (lib/visibility.ts, ALE-97).
+ * Kein `textbook` auf oberster Ebene: Aufrufer spreizen das Ergebnis und ergänzen `textbook: { language }`.
+ */
 export function visibleLessonWhere(learner: Learner): Prisma.LessonWhereInput {
   if (learner.isAdmin) return {};
-  return { OR: [{ releasedToAll: true }, { releases: { some: { userId: learner.userId } } }] };
+  const { userId, classId, classLanguages } = learner;
+  const base: Prisma.LessonWhereInput =
+    classId === null || classLanguages === null
+      ? { releasedToAll: true }
+      : { textbook: { language: { in: classLanguages } }, OR: [{ releasedToAll: true }, { classReleases: { some: { classId } } }] };
+  return {
+    OR: [{ releases: { some: { userId, granted: true } } }, { AND: [base, { releases: { none: { userId, granted: false } } }] }],
+  };
 }
 
 export interface ProgressState {

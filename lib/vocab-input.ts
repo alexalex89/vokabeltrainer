@@ -2,6 +2,12 @@ import { GENERA, GENUS_WORDS, WORD_TYPES, type Genus, type VocabDraft, type Word
 
 export type ParseResult = { ok: true; value: VocabDraft } | { ok: false; error: string };
 
+/** Sprachabhängige Prüfung (ALE-97): Französisch kennt kein Neutrum – eine Karte mit Genus "n" wäre unbeantwortbar. */
+export function languageError(draft: VocabDraft, language: string | undefined): string | null {
+  if (language === "franzoesisch" && draft.genus === "n") return `Im Französischen gibt es kein Neutrum („${draft.term}“, erlaubt: m, f)`;
+  return null;
+}
+
 function optString(v: unknown): string | null {
   if (v === null || v === undefined) return null;
   const s = String(v).trim();
@@ -58,8 +64,8 @@ export function parseBool(v: unknown): boolean {
   return s === "ja" || s === "true" || s === "1" || s === "x" || s === "yes";
 }
 
-/** Validiert und normalisiert eine Vokabel aus Import, Admin-Formular oder API. */
-export function parseVocabDraft(raw: unknown): ParseResult {
+/** Validiert und normalisiert eine Vokabel aus Import, Admin-Formular oder API; mit Sprache auch sprachabhängig. */
+export function parseVocabDraft(raw: unknown, language?: string): ParseResult {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, error: "Ungültiger Eintrag" };
   const r = raw as Record<string, unknown>;
 
@@ -75,9 +81,7 @@ export function parseVocabDraft(raw: unknown): ParseResult {
   const genus = parseGenus(r.genus);
   if (genus === undefined) return { ok: false, error: `Unbekanntes Genus bei „${term}“ (erlaubt: m, f, n)` };
 
-  return {
-    ok: true,
-    value: {
+  const value: VocabDraft = {
       term,
       meanings,
       wordType,
@@ -88,8 +92,9 @@ export function parseVocabDraft(raw: unknown): ParseResult {
       simplePast: optString(r.simplePast),
       pastParticiple: optString(r.pastParticiple),
       example: optString(r.example),
-    },
   };
+  const error = languageError(value, language);
+  return error ? { ok: false, error } : { ok: true, value };
 }
 
 /** Prisma-Datensatz → Draft (meanings ist in der DB ein Json-Feld). */

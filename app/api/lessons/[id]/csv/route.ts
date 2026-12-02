@@ -40,9 +40,9 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
   if (!text.trim()) return badRequest("CSV ist leer");
 
   try {
-    const lesson = await prisma.lesson.findUnique({ where: { id } });
+    const lesson = await prisma.lesson.findUnique({ where: { id }, include: { textbook: { select: { language: true } } } });
     if (!lesson) return notFound();
-    return NextResponse.json(importCsv(text));
+    return NextResponse.json(importCsv(text, lesson.textbook.language));
   } catch (error) {
     return serverError(error);
   }

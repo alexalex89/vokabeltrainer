@@ -10,7 +10,8 @@ import { useDesign } from "@/components/design/design-provider";
 import { DesignSettings } from "@/components/design/design-settings";
 import { api } from "@/lib/client";
 import type { Streak } from "@/lib/stats";
-import { LANGUAGES, LANGUAGE_LABELS, type Language } from "@/lib/types";
+import { LANGUAGE_LABELS, type Language } from "@/lib/types";
+import { NO_SUBJECTS_MESSAGE, useLearnerLanguages } from "@/components/learner-languages";
 import { cn } from "@/lib/utils";
 
 interface Overview {
@@ -27,7 +28,10 @@ const selectClass = "h-11 w-full rounded-md border bg-transparent px-2 text-base
 
 /** `canManage`: Link zur Verwaltung anbieten (nur Rolle Admin). */
 export function Home({ canManage = false }: { canManage?: boolean }) {
-  const [language, setLanguage] = useState<Language>("latein");
+  // ALE-97: nur die Fächer des Benutzers (Klasse); erst danach die Übersicht laden, damit nichts flackert
+  const { languages, error: languagesError } = useLearnerLanguages();
+  const [chosen, setLanguage] = useState<Language | null>(null);
+  const language = chosen && languages?.includes(chosen) ? chosen : (languages?.[0] ?? null);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const [leitnerLesson, setLeitnerLesson] = useState("");
@@ -36,6 +40,7 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
   const { design } = useDesign();
 
   useEffect(() => {
+    if (!language) return;
     let cancelled = false;
     api<Overview>(`/api/overview?language=${language}`)
       .then((o) => {
@@ -58,7 +63,7 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
   return (
     <div className="space-y-6">
       <div className="flex gap-2" role="tablist">
-        {LANGUAGES.map((l) => (
+        {(languages ?? []).map((l) => (
           <Button
             key={l}
             role="tab"
@@ -74,7 +79,13 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
         ))}
       </div>
 
-      {error && <ErrorMessage error={error} />}
+      {(error ?? languagesError) && <ErrorMessage error={(error ?? languagesError)!} />}
+
+      {languages && languages.length === 0 && (
+        <Card>
+          <CardContent className="py-6">{NO_SUBJECTS_MESSAGE}</CardContent>
+        </Card>
+      )}
 
       {overview && (overview.streak.current > 0 || overview.streak.longest > 0) && design === "bunt" && <BuntStreak streak={overview.streak} />}
 
@@ -94,7 +105,7 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
         </p>
       )}
 
-      {overview && overview.total === 0 && (
+      {overview && language && overview.total === 0 && (
         <Card>
           <CardContent className="py-6">
             Noch keine Vokabeln für {LANGUAGE_LABELS[language]}.
@@ -113,7 +124,7 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
         </Card>
       )}
 
-      {overview && overview.total > 0 && (
+      {overview && language && overview.total > 0 && (
         <>
           <Card>
             <CardHeader>

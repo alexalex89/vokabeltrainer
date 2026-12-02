@@ -3,7 +3,7 @@ import { badRequest, serverError } from "@/lib/api";
 import { progressState, resolveLearner, visibleLessonWhere } from "@/lib/learner";
 import { ERROR_WINDOW_DAYS, isDue, rankErrors } from "@/lib/leitner";
 import { computeStreak } from "@/lib/stats";
-import { LEITNER_BOXES, isLanguage } from "@/lib/types";
+import { LEITNER_BOXES, LANGUAGES, isLanguage } from "@/lib/types";
 import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +13,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Startseite des angemeldeten Benutzers: nur seine sichtbaren Lektionen und sein eigener Lernstand (ALE-91). */
 export async function GET(req: NextRequest) {
   const language = req.nextUrl.searchParams.get("language");
-  if (!isLanguage(language)) return badRequest("language must be latein or englisch");
+  if (!isLanguage(language)) return badRequest(`language must be one of: ${LANGUAGES.join(", ")}`);
 
   const now = new Date();
 

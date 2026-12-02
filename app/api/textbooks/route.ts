@@ -12,7 +12,8 @@ export async function GET() {
       include: {
         lessons: {
           orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-          include: { _count: { select: { vocabs: true, releases: true } } },
+          // Einzelfreigaben zählen nur, wenn sie freischalten (ALE-97: granted = false sperrt)
+          include: { _count: { select: { vocabs: true, releases: { where: { granted: true } }, classReleases: true } } },
         },
       },
     });

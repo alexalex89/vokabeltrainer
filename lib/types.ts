@@ -1,4 +1,4 @@
-export const LANGUAGES = ["latein", "englisch"] as const;
+export const LANGUAGES = ["latein", "englisch", "franzoesisch"] as const;
 export type Language = (typeof LANGUAGES)[number];
 
 export const WORD_TYPES = ["verb", "noun", "other"] as const;
@@ -33,6 +33,7 @@ export const FIELD_LABELS: Record<FieldName, string> = {
 export const LANGUAGE_LABELS: Record<Language, string> = {
   latein: "Latein",
   englisch: "Englisch",
+  franzoesisch: "Französisch",
 };
 
 export const WORD_TYPE_LABELS: Record<WordType, string> = {

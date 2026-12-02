@@ -1,7 +1,7 @@
 "use client";
 
 import { Input } from "@/components/ui/input";
-import { WORD_TYPES, WORD_TYPE_LABELS, type Language, type VocabDraft, type WordType } from "@/lib/types";
+import { LANGUAGE_LABELS, WORD_TYPES, WORD_TYPE_LABELS, type Language, type VocabDraft, type WordType } from "@/lib/types";
 
 /**
  * Bearbeitbare Form eines Entwurfs: Bedeutungen als ein Textfeld, getrennt durch Komma oder Semikolon.
@@ -70,8 +70,8 @@ export function VocabFields({
   return (
     <div className="grid gap-2 sm:grid-cols-2">
       <Input
-        aria-label={language === "latein" ? "Latein" : "Englisch"}
-        placeholder={language === "latein" ? "Latein" : "Englisch"}
+        aria-label={LANGUAGE_LABELS[language]}
+        placeholder={LANGUAGE_LABELS[language]}
         value={value.term}
         onChange={(e) => set("term", e.target.value)}
         id={`${idPrefix}-term`}
@@ -96,6 +96,13 @@ export function VocabFields({
             <option value="n">n</option>
           </select>
         </div>
+      )}
+      {language === "franzoesisch" && value.wordType === "noun" && (
+        <select aria-label="Genus" className={selectClass} value={value.genus ?? ""} onChange={(e) => set("genus", (e.target.value || null) as EditableVocab["genus"])}>
+          <option value="">Genus –</option>
+          <option value="m">m</option>
+          <option value="f">f</option>
+        </select>
       )}
       {language === "englisch" && value.wordType === "verb" && (
         <label className="flex items-center gap-2 text-sm">

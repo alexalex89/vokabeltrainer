@@ -9,6 +9,13 @@ function json(body: unknown) {
   return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
 }
 
+const ALL = { languages: ["latein", "englisch", "franzoesisch"] };
+
+/** /api/me (Fächer, ALE-97) und /api/overview bekommen je eine eigene Antwort; ein Response-Body ist nur einmal lesbar. */
+function respond(fetchMock: ReturnType<typeof vi.fn>, body: unknown, me: unknown = ALL) {
+  fetchMock.mockImplementation(async (url: string) => json(url === "/api/me" ? me : body));
+}
+
 const overview = (streak: { current: number; longest: number; practicedToday: boolean }, total = 0) => ({
   total,
   boxes: [total, 0, 0, 0, 0],
@@ -27,7 +34,7 @@ describe("Home streak", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("shows the streak with a link to the statistics, even without vocabs in this language", async () => {
-    fetchMock.mockResolvedValue(json(overview({ current: 2, longest: 4, practicedToday: false })));
+    respond(fetchMock, overview({ current: 2, longest: 4, practicedToday: false }));
     render(<Home />);
     const line = await screen.findByTestId("home-streak");
     expect(line).toHaveTextContent("Lernserie: 2 Tage – heute noch üben!");
@@ -35,13 +42,13 @@ describe("Home streak", () => {
   });
 
   it("invites to start a new streak after a broken one", async () => {
-    fetchMock.mockResolvedValue(json(overview({ current: 0, longest: 4, practicedToday: false })));
+    respond(fetchMock, overview({ current: 0, longest: 4, practicedToday: false }));
     render(<Home />);
     expect(await screen.findByTestId("home-streak")).toHaveTextContent("Heute üben, um eine neue Lernserie zu starten.");
   });
 
   it("hides the streak line before the first practice", async () => {
-    fetchMock.mockResolvedValue(json(overview({ current: 0, longest: 0, practicedToday: false }, 3)));
+    respond(fetchMock, overview({ current: 0, longest: 0, practicedToday: false }, 3));
     render(<Home />);
     await screen.findByText("Karteikasten");
     expect(screen.queryByTestId("home-streak")).not.toBeInTheDocument();
@@ -92,7 +99,7 @@ describe("Home: Einprägen and Abfragen (ALE-96)", () => {
   };
 
   it("offers to study a visible lesson, without changing the progress", async () => {
-    fetchMock.mockResolvedValue(json(withLessons));
+    respond(fetchMock, withLessons);
     render(<Home />);
     expect(await screen.findByText("Einprägen")).toBeInTheDocument();
     expect(screen.getByText(/Ändert deinen Lernstand nicht/)).toBeInTheDocument();
@@ -104,7 +111,7 @@ describe("Home: Einprägen and Abfragen (ALE-96)", () => {
   });
 
   it("calls the Leitner card Abfragen (Karteikasten)", async () => {
-    fetchMock.mockResolvedValue(json(withLessons));
+    respond(fetchMock, withLessons);
     render(<Home />);
     expect(await screen.findByText("Abfragen (Karteikasten)")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "5 fällige Vokabeln abfragen" })).toHaveAttribute("href", "/lernen?language=latein&mode=leitner");
@@ -120,7 +127,7 @@ describe("Home in the designs (ALE-89)", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("shows the streak prominently with a flame in Bunt", async () => {
-    fetchMock.mockResolvedValue(json(overview({ current: 5, longest: 5, practicedToday: false })));
+    respond(fetchMock, overview({ current: 5, longest: 5, practicedToday: false }));
     render(
       <DesignProvider initialDesign="bunt" initialSound>
         <Home />
@@ -133,9 +140,9 @@ describe("Home in the designs (ALE-89)", () => {
   });
 
   it("marks the language tabs for their accent colour", async () => {
-    fetchMock.mockResolvedValue(json(overview({ current: 0, longest: 0, practicedToday: false })));
+    respond(fetchMock, overview({ current: 0, longest: 0, practicedToday: false }));
     render(<Home />);
-    expect(screen.getByRole("tab", { name: "Latein" })).toHaveAttribute("data-language", "latein");
+    expect(await screen.findByRole("tab", { name: "Latein" })).toHaveAttribute("data-language", "latein");
     expect(screen.getByRole("tab", { name: "Englisch" })).toHaveAttribute("data-language", "englisch");
   });
 
@@ -143,5 +150,53 @@ describe("Home in the designs (ALE-89)", () => {
     fetchMock.mockRejectedValue(new Error("offline"));
     render(<Home />);
     expect(await screen.findByRole("radiogroup", { name: "Design" })).toBeInTheDocument();
+  });
+});
+
+describe("Home: subjects of the class (ALE-97)", () => {
+  const fetchMock = vi.fn();
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows only the learner's subjects and loads the overview for the first one, once", async () => {
+    respond(fetchMock, overview({ current: 0, longest: 0, practicedToday: false }), { languages: ["franzoesisch"] });
+    render(<Home />);
+    expect(await screen.findByText(/Noch keine Vokabeln für Französisch/)).toBeInTheDocument();
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Französisch"]);
+    expect(screen.getByRole("tab", { name: "Französisch" })).toHaveAttribute("data-language", "franzoesisch");
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(["/api/me", "/api/overview?language=franzoesisch"]);
+  });
+
+  it("switches between the learner's subjects", async () => {
+    respond(fetchMock, overview({ current: 0, longest: 0, practicedToday: false }), { languages: ["latein", "franzoesisch"] });
+    render(<Home />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Französisch" }));
+    expect(await screen.findByText(/Noch keine Vokabeln für Französisch/)).toBeInTheDocument();
+    expect(fetchMock.mock.calls.at(-1)?.[0]).toBe("/api/overview?language=franzoesisch");
+  });
+
+  it("explains a class without subjects and loads no overview", async () => {
+    respond(fetchMock, overview({ current: 0, longest: 0, practicedToday: false }), { languages: [] });
+    render(<Home />);
+    expect(await screen.findByText(/noch keine Fächer freigeschaltet/)).toBeInTheDocument();
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(["/api/me"]);
+  });
+
+  it("falls back to all subjects on an unexpected answer", async () => {
+    respond(fetchMock, overview({ current: 0, longest: 0, practicedToday: false }), {});
+    render(<Home />);
+    expect(await screen.findByRole("tab", { name: "Englisch" })).toBeInTheDocument();
+    expect(screen.getAllByRole("tab")).toHaveLength(3);
+  });
+
+  it("shows the error of /api/me", async () => {
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ error: "Forbidden", details: "Kein Konto." }), { status: 403 }));
+    render(<Home />);
+    expect(await screen.findByText("Kein Konto.")).toBeInTheDocument();
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(["/api/me"]);
   });
 });

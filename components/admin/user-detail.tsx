@@ -8,8 +8,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ErrorMessage } from "@/components/error-message";
 import { StatsView } from "@/components/stats/stats-view";
 import { IRREVERSIBLE } from "@/components/admin/user-list";
-import { api } from "@/lib/client";
-import { LANGUAGE_LABELS, type Language } from "@/lib/types";
+import { api, jsonInit } from "@/lib/client";
+import { LANGUAGES, LANGUAGE_LABELS, type Language } from "@/lib/types";
 
 interface UserDetailData {
   id: string;
@@ -17,15 +17,20 @@ interface UserDetailData {
   displayName: string;
   legacy: boolean;
   isAdmin: boolean;
+  classId: string | null;
+  classes: { id: string; name: string }[];
   textbooks: {
     id: string;
     name: string;
     language: Language;
-    lessons: { id: string; name: string; releasedToAll: boolean; releasedToUser: boolean }[];
+    lessons: { id: string; name: string; releasedToAll: boolean; defaultVisible: boolean; override: "granted" | "denied" | null }[];
   }[];
 }
 
-/** Ein Benutzer (ALE-91): Einzelfreigaben, Lernstand zurücksetzen, Statistik. */
+// text-base unter md: iOS zoomt bei Schrift unter 16 px beim Antippen hinein
+const selectClass = "h-11 rounded-md border bg-transparent px-2 text-base md:h-9 md:text-sm";
+
+/** Ein Benutzer (ALE-91): Klasse (ALE-97), Überschreibung der Freigaben, Lernstand zurücksetzen, Statistik. */
 export function UserDetail({ userId }: { userId: string }) {
   const router = useRouter();
   const [user, setUser] = useState<UserDetailData | null>(null);
@@ -62,8 +67,17 @@ export function UserDetail({ userId }: { userId: string }) {
       .catch((e: Error) => setError(e));
   };
 
-  const toggle = (lessonId: string, on: boolean) =>
-    run(() => api(`/api/lessons/${lessonId}/releases/${userId}`, { method: on ? "PUT" : "DELETE" }));
+  // ALE-97: "wie Klasse" entfernt die Überschreibung, sonst erzwungen frei bzw. gesperrt
+  const setOverride = (lessonId: string, value: string) =>
+    run(() =>
+      api(
+        `/api/lessons/${lessonId}/releases/${userId}`,
+        value === "" ? { method: "DELETE" } : jsonInit("PUT", { granted: value === "granted" }),
+      ),
+    );
+
+  const setClass = (classId: string) =>
+    run(() => api(`/api/users/${userId}`, jsonInit("PUT", { classId: classId || null })));
 
   return (
     <div className="space-y-6">
@@ -81,10 +95,35 @@ export function UserDetail({ userId }: { userId: string }) {
           {!user.legacy && (
             <Card>
               <CardHeader>
+                <CardTitle>Klasse</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                <select aria-label="Klasse" className={selectClass} value={user.classId ?? ""} onChange={(e) => setClass(e.target.value)}>
+                  <option value="">Keine Klasse</option>
+                  {user.classes.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-sm text-muted-foreground">
+                  Die Klasse bestimmt Fächer und freigegebene Lektionen. Ohne Klasse gelten nur die für alle freien Lektionen.{" "}
+                  <Link href="/admin/klassen" className="underline">
+                    Klassen verwalten
+                  </Link>
+                </p>
+              </CardContent>
+            </Card>
+          )}
+
+          {!user.legacy && (
+            <Card>
+              <CardHeader>
                 <CardTitle>Freigegebene Lektionen</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 {user.isAdmin && <p className="text-sm text-muted-foreground">Als Admin sieht dieser Benutzer beim Lernen ohnehin alle Lektionen.</p>}
+                <p className="text-sm text-muted-foreground">Standard ist „wie Klasse“. Abweichungen für diesen Benutzer gehen vor, z. B. zum Testen.</p>
                 {user.textbooks.length === 0 && <p className="text-sm text-muted-foreground">Noch keine Lektionen angelegt.</p>}
                 {user.textbooks.map((tb) => (
                   <div key={tb.id}>
@@ -92,25 +131,33 @@ export function UserDetail({ userId }: { userId: string }) {
                       {tb.name} <span className="font-normal text-muted-foreground">({LANGUAGE_LABELS[tb.language] ?? tb.language})</span>
                     </h3>
                     <ul className="divide-y">
-                      {tb.lessons.map((l) => (
-                        <li key={l.id}>
-                          <label className="flex min-h-11 items-center gap-3">
-                            <input
-                              type="checkbox"
-                              className="size-5 shrink-0 accent-primary"
-                              checked={l.releasedToAll || l.releasedToUser}
-                              disabled={l.releasedToAll}
-                              onChange={(e) => toggle(l.id, e.target.checked)}
-                            />
-                            <span className="min-w-0 break-words">{l.name}</span>
-                            {l.releasedToAll && <span className="text-xs text-muted-foreground">für alle frei</span>}
-                          </label>
-                        </li>
-                      ))}
+                      {tb.lessons.map((l) => {
+                        const visible = l.override === null ? l.defaultVisible : l.override === "granted";
+                        return (
+                          <li key={l.id} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-1">
+                            <span className="min-w-0 flex-1 break-words">
+                              {l.name}{" "}
+                              <span data-testid={`visible-${l.id}`} className={visible ? "text-xs text-muted-foreground" : "text-xs font-medium"}>
+                                {visible ? "frei" : "gesperrt"}
+                              </span>
+                            </span>
+                            <select
+                              aria-label={`Freigabe ${l.name}`}
+                              className={selectClass}
+                              value={l.override ?? ""}
+                              onChange={(e) => setOverride(l.id, e.target.value)}
+                            >
+                              <option value="">{`wie Klasse (${l.defaultVisible ? "frei" : "gesperrt"})`}</option>
+                              <option value="granted">immer frei</option>
+                              <option value="denied">immer gesperrt</option>
+                            </select>
+                          </li>
+                        );
+                      })}
                     </ul>
                   </div>
                 ))}
-                <p className="text-xs text-muted-foreground">Eine entzogene Freigabe blendet die Lektion aus. Der Lernstand darin bleibt erhalten.</p>
+                <p className="text-xs text-muted-foreground">Eine gesperrte Lektion ist ausgeblendet. Der Lernstand darin bleibt erhalten.</p>
               </CardContent>
             </Card>
           )}
@@ -129,7 +176,7 @@ export function UserDetail({ userId }: { userId: string }) {
           <section className="space-y-3">
             <h2 className="text-lg font-semibold">Statistik</h2>
             <p className="text-sm text-muted-foreground">Alle Lektionen, auch gesperrte.</p>
-            <StatsView key={version} endpoint={`/api/users/${user.id}/stats`} />
+            <StatsView key={version} endpoint={`/api/users/${user.id}/stats`} languages={LANGUAGES} />
           </section>
         </>
       )}

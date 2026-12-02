@@ -1,6 +1,6 @@
 # Vokabeltrainer
 
-Selbst gehosteter Vokabeltrainer für Latein und Englisch mit Leitner-System, Testmodus,
+Selbst gehosteter Vokabeltrainer für Latein, Englisch und Französisch mit Leitner-System, Testmodus,
 Fehlerliste, Statistik und Lernserie sowie Foto- und CSV-Import.
 
 ## Funktionen
@@ -13,6 +13,8 @@ Fehlerliste, Statistik und Lernserie sowie Foto- und CSV-Import.
     Substantive mit Genitiv und Genus.
   - Englisch: Deutsch wird angezeigt, Englisch wird eingetippt; unregelmäßige Verben zusätzlich
     mit Simple Past und Past Participle.
+  - Französisch: Deutsch wird angezeigt, Französisch wird eingetippt; Substantive zusätzlich mit
+    dem Genus (m/f), wenn es hinterlegt ist.
 - **Testmodus:** eine Lektion komplett abfragen, unabhängig vom Fach (ändert keine Fächer).
 - **Fehlerliste:** die am häufigsten falsch beantworteten Vokabeln der letzten 30 Tage. Eine Vokabel
   fällt heraus, wenn sie zweimal hintereinander richtig beantwortet wurde.
@@ -50,7 +52,11 @@ Fehlerliste, Statistik und Lernserie sowie Foto- und CSV-Import.
   („(sich) freuen“ = „freuen“). Ab 5 Buchstaben wird ein Tippfehler akzeptiert, die richtige
   Schreibweise wird angezeigt.
 - Lateinische Formen sowie englische Wörter und Formen müssen exakt stimmen. Längenzeichen werden
-  ignoriert. Alternativen werden mit `/` oder `;` hinterlegt („was/were“), und eine davon genügt. Bei
+  ignoriert.
+- Französische Wörter müssen exakt stimmen, Akzente zählen („ecole“ statt „école“ ist falsch).
+  Typografische Apostrophe („l’école“, wie sie die Handy-Tastatur setzt) gelten wie „'“, die Ligaturen
+  „œ“/„æ“ dürfen als „oe“/„ae“ getippt werden. Im
+  Französischen gibt es kein Neutrum; Genus „n“ wird beim Speichern abgelehnt. Alternativen werden mit `/` oder `;` hinterlegt („was/were“), und eine davon genügt. Bei
   englischen Verben ist ein führendes „to“ optional.
 - Hinterlegt wird nur, was im Buch steht, und alles Hinterlegte wird abgefragt. Nennt das Buch bei
   einem Verb nur „moneō“, wird nur diese Form erwartet; nennt es bei einem Substantiv nur das Genus,
@@ -118,9 +124,18 @@ Docker-Image: `ghcr.io/alexalex89/vokabeltrainer:latest` (amd64 und arm64).
   seinen eigenen Lernstand: Fächer, Zähler, Antworten, Fehlerliste, Statistik und Lernserie. Er wird beim
   ersten Aufruf angelegt. Zugänge ohne Benutzer (PIN, Passwort, Freigabelink) bekommen beim Lernen nur die
   Meldung, dass sie ein eigenes Konto brauchen, und schreiben keine Daten.
-- **Lektionsfreigabe:** Neue Lektionen sind gesperrt. Admins schalten sie in „Vokabeln verwalten“ für alle
-  frei oder in „Benutzer verwalten“ für einzelne Benutzer. Eine entzogene Freigabe blendet die Lektion aus,
-  der Lernstand darin bleibt. Admins sehen beim Lernen alle Lektionen.
+- **Klassen** (`/admin/klassen`): Ein Admin legt Klassen an und stellt je Klasse die Fächer (Latein, Englisch,
+  Französisch) und die freigegebenen Lektionen ein. Jeder Benutzer gehört zu höchstens einer Klasse
+  (Zuordnung in „Benutzer verwalten“). Benutzer einer Klasse sehen nur deren Fächer. Wird eine Klasse
+  gelöscht, sind ihre Benutzer ohne Klasse; der Lernstand bleibt.
+- **Lektionsfreigabe:** Neue Lektionen sind gesperrt. Was ein Benutzer sieht:
+  - ohne Klasse: Lektionen, die „für alle frei“ sind (wie vor den Klassen);
+  - mit Klasse: Lektionen, die für seine Klasse oder für alle frei sind, sofern das Fach in der Klasse aktiv ist;
+  - in „Benutzer verwalten“ lässt sich das pro Lektion überschreiben („immer frei“ / „immer gesperrt“, z. B. zum
+    Testen); „immer frei“ zeigt auch das Fach dieser Lektion an.
+
+  Eine entzogene Freigabe blendet die Lektion aus, der Lernstand darin bleibt. Admins sehen beim Lernen alle
+  Lektionen und alle Fächer.
 - **Benutzerverwaltung** (`/admin/benutzer`): Liste aller Benutzer, die den Trainer schon genutzt haben, mit
   Statistik je Benutzer; Lernstand einzeln oder für alle zurücksetzen (nicht rückgängig zu machen).
 - **Bisheriger Lernstand:** Der gemeinsame Lernstand von vor der Umstellung liegt nach dem Update beim

@@ -17,7 +17,7 @@ describe("GET /api/overview", () => {
     // fester Zeitpunkt mitten am Berliner Tag, damit "heute/gestern" nicht an Mitternacht kippt
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-29T11:00:00Z"));
-    mockPrisma.user.upsert.mockResolvedValue({ id: "u1" });
+    mockPrisma.user.upsert.mockResolvedValue({ id: "u1", classId: null, schoolClass: null });
   });
   afterEach(() => vi.useRealTimers());
 
@@ -60,7 +60,7 @@ describe("GET /api/overview", () => {
       streak: { current: 2, longest: 2, practicedToday: true },
     });
     // eigene Daten, nur sichtbare Lektionen (ALE-91)
-    const visible = { OR: [{ releasedToAll: true }, { releases: { some: { userId: "u1" } } }], textbook: { language: "latein" } };
+    const visible = { OR: [{ releases: { some: { userId: "u1", granted: true } } }, { AND: [{ releasedToAll: true }, { releases: { none: { userId: "u1", granted: false } } }] }], textbook: { language: "latein" } };
     expect(mockPrisma.attempt.findMany).toHaveBeenCalledWith({ where: { userId: "u1" }, select: { createdAt: true } });
     expect(mockPrisma.attempt.findMany.mock.calls[0][0].where).toMatchObject({ userId: "u1", vocab: { lesson: visible } });
     expect(mockPrisma.vocab.findMany.mock.calls[0][0].where).toEqual({ lesson: visible });

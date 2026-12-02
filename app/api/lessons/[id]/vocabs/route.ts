@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { badRequest, notFound, parseBody, serverError, type RouteParams } from "@/lib/api";
-import { parseVocabDraft } from "@/lib/vocab-input";
+import { languageError, parseVocabDraft } from "@/lib/vocab-input";
 import type { VocabDraft } from "@/lib/types";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -39,8 +39,12 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
   }
 
   try {
-    const lesson = await prisma.lesson.findUnique({ where: { id } });
+    const lesson = await prisma.lesson.findUnique({ where: { id }, include: { textbook: { select: { language: true } } } });
     if (!lesson) return notFound();
+    for (const [i, draft] of drafts.entries()) {
+      const error = languageError(draft, lesson.textbook.language);
+      if (error) return badRequest(drafts.length > 1 ? `Eintrag ${i + 1}: ${error}` : error);
+    }
     const start = await prisma.vocab.count({ where: { lessonId: id } });
     const result = await prisma.vocab.createMany({
       data: drafts.map((d, i) => ({ ...d, lessonId: id, position: start + i })),

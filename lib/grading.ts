@@ -7,6 +7,7 @@ import { GENUS_WORDS, type FieldName, type Genus, type Language } from "@/lib/ty
  *   TYPO_MIN_LENGTH Zeichen zählt als richtig, die korrekte Schreibweise wird angezeigt.
  * - Lateinische Formen und englische Wörter/Formen: exakte Schreibweise,
  *   Längenzeichen (Makron, Breve) werden ignoriert.
+ * - Französisch (ALE-97): exakte Schreibweise, Akzente zählen; typografische Apostrophe gelten als "'".
  */
 
 export const TYPO_MIN_LENGTH = 5;
@@ -129,6 +130,22 @@ export function gradeEnglish(input: string, term: string): GradeResult {
   return { correct, typo: false, expected: term };
 }
 
+/**
+ * Apostroph-Varianten (iOS setzt "’") vereinheitlichen; NFC, damit ein zerlegt eingegebener Akzent zählt.
+ * Die Ligaturen œ/æ gelten wie "oe"/"ae" (auf Handy-Tastaturen schwer zu finden); Akzente zählen weiter.
+ */
+function normFrench(s: string): string {
+  return normalize(s.normalize("NFC").replace(/[’‘ʼ´`]/g, "'"))
+    .replace(/œ/g, "oe")
+    .replace(/æ/g, "ae");
+}
+
+export function gradeFrench(input: string, term: string): GradeResult {
+  const given = normFrench(input);
+  const correct = !!given && splitAlternatives(term).some((alt) => normFrench(alt) === given);
+  return { correct, typo: false, expected: term };
+}
+
 function splitForms(s: string): string[] {
   return normForm(s, true)
     .split(",")
@@ -192,6 +209,10 @@ export function requiredFields(v: VocabForGrading, language: Language): FieldNam
     return fields;
   }
   const fields: FieldName[] = ["term"];
+  if (language === "franzoesisch") {
+    if (v.wordType === "noun" && v.genus?.trim()) fields.push("genus");
+    return fields;
+  }
   if (v.irregular) {
     if (v.simplePast?.trim()) fields.push("simplePast");
     if (v.pastParticiple?.trim()) fields.push("pastParticiple");
@@ -199,12 +220,12 @@ export function requiredFields(v: VocabForGrading, language: Language): FieldNam
   return fields;
 }
 
-function gradeField(name: FieldName, v: VocabForGrading, given: string): GradeResult {
+function gradeField(name: FieldName, v: VocabForGrading, given: string, language: Language): GradeResult {
   switch (name) {
     case "meaning":
       return gradeGerman(given, v.meanings);
     case "term":
-      return gradeEnglish(given, v.term);
+      return language === "franzoesisch" ? gradeFrench(given, v.term) : gradeEnglish(given, v.term);
     case "stemForms":
       return gradeStemForms(given, v.stemForms ?? "", v.term);
     case "genitive":
@@ -221,7 +242,7 @@ function gradeField(name: FieldName, v: VocabForGrading, given: string): GradeRe
 export function gradeCard(v: VocabForGrading, language: Language, answers: Answers) {
   const fields: FieldResult[] = requiredFields(v, language).map((name) => {
     const given = answers[name] ?? "";
-    return { name, given, ...gradeField(name, v, given) };
+    return { name, given, ...gradeField(name, v, given, language) };
   });
   return { correct: fields.every((f) => f.correct), fields };
 }

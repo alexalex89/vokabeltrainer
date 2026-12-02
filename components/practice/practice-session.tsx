@@ -16,7 +16,7 @@ import { playSuccessSound, unlockSound } from "@/lib/sound";
 import { keyboardInset, onKeyboardGrow, revealAboveKeyboard } from "@/lib/keyboard";
 import type { PracticeCard } from "@/lib/practice";
 import type { FieldResult } from "@/lib/grading";
-import { FIELD_LABELS, GENERA, WORD_TYPE_LABELS, type FieldName, type Language, type Mode, type WordType } from "@/lib/types";
+import { FIELD_LABELS, GENERA, LANGUAGE_LABELS, WORD_TYPE_LABELS, type FieldName, type Language, type Mode, type WordType } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 interface AnswerResult {
@@ -213,10 +213,11 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
                 const fr = fieldResult(name);
                 return (
                   <div key={name} className="space-y-1.5">
-                    <Label htmlFor={`f-${name}`}>{FIELD_LABELS[name]}</Label>
+                    <Label htmlFor={`f-${name}`}>{name === "term" ? LANGUAGE_LABELS[language] : FIELD_LABELS[name]}</Label>
                     {name === "genus" ? (
                       <div className="flex gap-2" role="radiogroup" aria-label="Genus">
-                        {GENERA.map((g) => (
+                        {/* Französisch kennt kein Neutrum (ALE-97) */}
+                        {GENERA.filter((g) => language !== "franzoesisch" || g !== "n").map((g) => (
                           <Button
                             key={g}
                             type="button"

@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { LEGACY_USER_ID, progressState } from "@/lib/learner";
 import { isDue } from "@/lib/leitner";
+import { defaultVisible, isLessonVisible, parseLanguages, type VisibilityContext } from "@/lib/visibility";
 
 /**
  * Benutzerverwaltung (ALE-91, nur Admin). Die App kennt nur Benutzer, die den Trainer schon aufgerufen haben,
@@ -12,6 +13,8 @@ export interface UserSummary {
   displayName: string;
   legacy: boolean;
   isAdmin: boolean;
+  /** Klasse (ALE-97), null = keine. */
+  className: string | null;
   /** Vokabeln in den Lektionen, die der Benutzer beim Lernen sieht. */
   vocabs: number;
   due: number;
@@ -22,8 +25,11 @@ export interface UserSummary {
 
 export async function listUsers(now = new Date()): Promise<UserSummary[]> {
   const [users, lessons, vocabs, progress, last] = await Promise.all([
-    prisma.user.findMany({ orderBy: [{ displayName: "asc" }], include: { releases: { select: { lessonId: true } } } }),
-    prisma.lesson.findMany({ select: { id: true, releasedToAll: true } }),
+    prisma.user.findMany({
+      orderBy: [{ displayName: "asc" }],
+      include: { releases: { select: { lessonId: true, granted: true } }, schoolClass: { select: { name: true, languages: true } } },
+    }),
+    prisma.lesson.findMany({ select: { id: true, releasedToAll: true, textbook: { select: { language: true } }, classReleases: { select: { classId: true } } } }),
     prisma.vocab.findMany({ select: { id: true, lessonId: true } }),
     prisma.progress.findMany({ select: { userId: true, vocabId: true, box: true, lastAskedAt: true } }),
     prisma.attempt.groupBy({ by: ["userId"], _max: { createdAt: true } }),
@@ -36,14 +42,16 @@ export async function listUsers(now = new Date()): Promise<UserSummary[]> {
     progressByUser.set(p.userId, map);
   }
   const lastByUser = new Map(last.map((l) => [l.userId, l._max.createdAt]));
-  const globallyReleased = new Set(lessons.filter((l) => l.releasedToAll).map((l) => l.id));
 
   const summaries = users.map((u) => {
     const legacy = u.remoteUser === null;
     // Wie beim Lernen: Admins (Rolle beim letzten Aufruf) und der Platzhalter sehen alle Lektionen
-    const allLessons = legacy || u.isAdmin;
-    const own = new Set(u.releases.map((r) => r.lessonId));
-    const seen = vocabs.filter((v) => allLessons || globallyReleased.has(v.lessonId) || own.has(v.lessonId));
+    const ctx = visibilityContext(u, legacy || u.isAdmin);
+    const overrides = new Map(u.releases.map((r) => [r.lessonId, r.granted]));
+    const visibleLessons = new Set(
+      lessons.filter((l) => isLessonVisible({ ...lessonFacts(l), override: overrides.get(l.id) ?? null }, ctx)).map((l) => l.id),
+    );
+    const seen = vocabs.filter((v) => visibleLessons.has(v.lessonId));
     const mine = progressByUser.get(u.id);
     const lastPracticed = lastByUser.get(u.id) ?? null;
     return {
@@ -52,6 +60,7 @@ export async function listUsers(now = new Date()): Promise<UserSummary[]> {
       displayName: u.displayName,
       legacy,
       isAdmin: u.isAdmin,
+      className: u.schoolClass?.name ?? null,
       vocabs: seen.length,
       due: seen.filter((v) => isDue(progressState(mine?.get(v.id)), now)).length,
       lastPracticedAt: lastPracticed ? lastPracticed.toISOString() : null,
@@ -60,6 +69,14 @@ export async function listUsers(now = new Date()): Promise<UserSummary[]> {
   });
   // Platzhalter zuerst, damit die Zuordnung auffällt
   return summaries.sort((a, b) => Number(b.legacy) - Number(a.legacy));
+}
+
+function visibilityContext(u: { classId: string | null; schoolClass: { languages: unknown } | null }, isAdmin: boolean): VisibilityContext {
+  return u.schoolClass ? { isAdmin, classId: u.classId, classLanguages: parseLanguages(u.schoolClass.languages) } : { isAdmin, classId: null, classLanguages: null };
+}
+
+function lessonFacts(l: { releasedToAll: boolean; textbook: { language: string }; classReleases: { classId: string }[] }) {
+  return { language: l.textbook.language, releasedToAll: l.releasedToAll, classIds: l.classReleases.map((c) => c.classId) };
 }
 
 /** Löscht den Lernstand eines Benutzers (Fächer, Zähler, Antworten). Freigaben bleiben. Der Platzhalter verschwindet ganz. */
@@ -104,26 +121,69 @@ export async function assignLegacy(targetId: string): Promise<AssignResult> {
   });
 }
 
-/** Ein Benutzer mit allen Lektionen und ihrem Freigabestand für ihn. */
+/** Überschreibung der Freigabe pro Benutzer (ALE-97): erzwungen frei, erzwungen gesperrt oder wie Klasse (null). */
+export type ReleaseOverride = "granted" | "denied" | null;
+
+/** Ein Benutzer mit Klasse, allen Klassen zur Auswahl und allen Lektionen mit ihrem Freigabestand für ihn. */
 export async function userDetail(id: string) {
-  const user = await prisma.user.findUnique({ where: { id }, include: { releases: { select: { lessonId: true } } } });
-  if (!user) return null;
-  const own = new Set(user.releases.map((r) => r.lessonId));
-  const textbooks = await prisma.textbook.findMany({
-    orderBy: [{ language: "asc" }, { name: "asc" }],
-    include: { lessons: { orderBy: [{ position: "asc" }, { createdAt: "asc" }], select: { id: true, name: true, releasedToAll: true } } },
+  const user = await prisma.user.findUnique({
+    where: { id },
+    include: { releases: { select: { lessonId: true, granted: true } }, schoolClass: { select: { languages: true } } },
   });
+  if (!user) return null;
+  const overrides = new Map(user.releases.map((r) => [r.lessonId, r.granted]));
+  const ctx = visibilityContext(user, false);
+  const [textbooks, classes] = await Promise.all([
+    prisma.textbook.findMany({
+      orderBy: [{ language: "asc" }, { name: "asc" }],
+      include: {
+        lessons: {
+          orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+          select: { id: true, name: true, releasedToAll: true, classReleases: { select: { classId: true } } },
+        },
+      },
+    }),
+    prisma.schoolClass.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
+  ]);
   return {
     id: user.id,
     remoteUser: user.remoteUser,
     displayName: user.displayName,
     legacy: user.remoteUser === null,
     isAdmin: user.isAdmin,
+    classId: ctx.classId,
+    classes,
     textbooks: textbooks.map((t) => ({
       id: t.id,
       name: t.name,
       language: t.language,
-      lessons: t.lessons.map((l) => ({ ...l, releasedToUser: own.has(l.id) })),
+      lessons: t.lessons.map((l) => {
+        const granted = overrides.get(l.id);
+        const facts = lessonFacts({ ...l, textbook: t });
+        return {
+          id: l.id,
+          name: l.name,
+          releasedToAll: l.releasedToAll,
+          /** Frei ohne Überschreibung ("wie Klasse"). */
+          defaultVisible: defaultVisible(facts, ctx),
+          override: (granted === undefined ? null : granted ? "granted" : "denied") as ReleaseOverride,
+        };
+      }),
     })),
   };
+}
+
+export type SetClassResult = "ok" | "no-user" | "is-legacy" | "no-class";
+
+/** Ordnet einen Benutzer einer Klasse zu (null = keine Klasse). Der Platzhalter bekommt keine Klasse. */
+export async function setUserClass(id: string, classId: string | null): Promise<SetClassResult> {
+  const [user, schoolClass] = await Promise.all([
+    prisma.user.findUnique({ where: { id }, select: { remoteUser: true } }),
+    classId === null ? Promise.resolve(null) : prisma.schoolClass.findUnique({ where: { id: classId }, select: { id: true } }),
+  ]);
+  if (!user) return "no-user";
+  if (user.remoteUser === null) return "is-legacy";
+  if (classId !== null && !schoolClass) return "no-class";
+  await prisma.user.update({ where: { id }, data: { classId } });
+  return "ok";
 }

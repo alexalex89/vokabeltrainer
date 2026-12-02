@@ -12,9 +12,10 @@ import { LANGUAGES, LANGUAGE_LABELS, MAX_BULK_LESSONS, type Language } from "@/l
 interface Lesson {
   id: string;
   name: string;
-  /** Für alle freigeschaltet (ALE-91); sonst nur für Benutzer mit Einzelfreigabe. */
+  /** Für alle freigeschaltet (ALE-91); sonst nur für Klassen (ALE-97) bzw. Benutzer mit Einzelfreigabe. */
   releasedToAll: boolean;
-  _count: { vocabs: number; releases: number };
+  /** releases: nur Einzelfreigaben, die freischalten (ALE-97); classReleases: Klassen, für die die Lektion frei ist. */
+  _count: { vocabs: number; releases: number; classReleases?: number };
 }
 interface Textbook {
   id: string;
@@ -24,10 +25,18 @@ interface Textbook {
   lessons: Lesson[];
 }
 
-/** Freigabestand einer Lektion; Einzelfreigaben setzt man in der Benutzerverwaltung. */
+function count(n: number, one: string, many: string) {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** Freigabestand einer Lektion; Klassen- und Einzelfreigaben setzt man in der Klassen- bzw. Benutzerverwaltung. */
 function releaseLabel(l: Lesson): string {
   if (l.releasedToAll) return "für alle frei";
-  return l._count.releases > 0 ? `gesperrt, für ${l._count.releases} einzeln frei` : "gesperrt";
+  const parts = [];
+  const classes = l._count.classReleases ?? 0;
+  if (classes > 0) parts.push(`für ${count(classes, "Klasse", "Klassen")}`);
+  if (l._count.releases > 0) parts.push(`für ${l._count.releases} einzeln`);
+  return parts.length > 0 ? `gesperrt, ${parts.join(" und ")} frei` : "gesperrt";
 }
 
 const LAYOUT_PLACEHOLDER = "z. B. Spalte 1: Vokabel mit Formen, Spalte 2: deutsche Bedeutungen, Spalte 3: Beispiele/Wendungen";
@@ -80,9 +89,14 @@ export function AdminHome() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-semibold">Vokabeln verwalten</h1>
-        <Button asChild variant="outline" className="h-11 md:h-9">
-          <Link href="/admin/benutzer">Benutzer verwalten</Link>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline" className="h-11 md:h-9">
+            <Link href="/admin/klassen">Klassen verwalten</Link>
+          </Button>
+          <Button asChild variant="outline" className="h-11 md:h-9">
+            <Link href="/admin/benutzer">Benutzer verwalten</Link>
+          </Button>
+        </div>
       </div>
       {error && <p className="text-destructive">{error}</p>}
 
@@ -231,8 +245,10 @@ function TextbookCard({
                   variant="ghost"
                   size="sm"
                   onClick={() =>
-                    // Sperren blendet die Lektion bei allen ohne Einzelfreigabe sofort aus; der Lernstand bleibt
-                    (l.releasedToAll ? confirm(`Lektion „${l.name}“ für alle sperren? Wer keine Einzelfreigabe hat, sieht sie nicht mehr. Der Lernstand bleibt erhalten.`) : true) &&
+                    // Sperren blendet die Lektion bei allen ohne Klassen- oder Einzelfreigabe sofort aus; der Lernstand bleibt
+                    (l.releasedToAll
+                      ? confirm(`Lektion „${l.name}“ für alle sperren? Wer keine Klassen- oder Einzelfreigabe hat, sieht sie nicht mehr. Der Lernstand bleibt erhalten.`)
+                      : true) &&
                     run(() => api(`/api/lessons/${l.id}`, jsonInit("PUT", { releasedToAll: !l.releasedToAll })))
                   }
                 >

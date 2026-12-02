@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { badRequest, isNotFoundError, notFound, parseBody, serverError, type RouteParams } from "@/lib/api";
-import { parseVocabDraft } from "@/lib/vocab-input";
+import { languageError, parseVocabDraft } from "@/lib/vocab-input";
 import { NextRequest, NextResponse } from "next/server";
 
 /** Ersetzt die Vokabelfelder. Das Fach gehört seit ALE-91 zum Lernstand jedes Benutzers und wird hier nicht gesetzt. */
@@ -13,6 +13,10 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
   if (!parsed.ok) return badRequest(parsed.error);
 
   try {
+    const vocab = await prisma.vocab.findUnique({ where: { id }, select: { lesson: { select: { textbook: { select: { language: true } } } } } });
+    if (!vocab) return notFound();
+    const error = languageError(parsed.value, vocab.lesson.textbook.language);
+    if (error) return badRequest(error);
     return NextResponse.json(await prisma.vocab.update({ where: { id }, data: parsed.value }));
   } catch (error) {
     return isNotFoundError(error) ? notFound() : serverError(error);

@@ -9,7 +9,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: { default: "Vokabeltrainer", template: "%s – Vokabeltrainer" },
-  description: "Vokabeltrainer für Latein und Englisch",
+  description: "Vokabeltrainer für Latein, Englisch und Französisch",
   // Kein `manifest` hier: Next setzt am erzeugten Link crossorigin="use-credentials" nur auf Vercel-Previews.
   // Hinter dem Login-Proxy braucht der Manifest-Abruf das Cookie, daher der eigene Link im <head>.
   icons: { icon: "/icons/icon.svg", apple: "/icons/apple-touch-icon.png" },
