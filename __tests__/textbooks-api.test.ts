@@ -23,7 +23,9 @@ describe("textbooks API", () => {
     mockPrisma.textbook.findMany.mockResolvedValue([{ id: "t1", lessons: [] }]);
     expect(await (await LIST()).json()).toEqual([{ id: "t1", lessons: [] }]);
     // Freigabestand je Lektion für die Verwaltung (ALE-91)
-    expect(mockPrisma.textbook.findMany.mock.calls[0][0].include.lessons.include).toEqual({ _count: { select: { vocabs: true, releases: true } } });
+    expect(mockPrisma.textbook.findMany.mock.calls[0][0].include.lessons.include).toEqual({
+      _count: { select: { vocabs: true, releases: { where: { granted: true } }, classReleases: true } },
+    });
   });
 
   it("releases a lesson to everyone and locks it again (ALE-91)", async () => {

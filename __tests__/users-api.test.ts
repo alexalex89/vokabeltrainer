@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { makeReq, params } from "./helpers";
+import { jsonReq, makeReq, params } from "./helpers";
 
 /** Admin-API der Benutzerverwaltung (ALE-91). Das Zusammenspiel mit echter DB prüft db-integration.test.ts. */
 const mockPrisma = vi.hoisted(() => ({
-  user: { findMany: vi.fn(), findUnique: vi.fn(), delete: vi.fn(), deleteMany: vi.fn() },
+  user: { findMany: vi.fn(), findUnique: vi.fn(), delete: vi.fn(), deleteMany: vi.fn(), update: vi.fn() },
+  schoolClass: { findMany: vi.fn(), findUnique: vi.fn() },
   lesson: { findMany: vi.fn(), findUnique: vi.fn() },
   textbook: { findMany: vi.fn() },
   vocab: { findMany: vi.fn() },
@@ -15,7 +16,7 @@ const mockPrisma = vi.hoisted(() => ({
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 
 import { GET as LIST } from "@/app/api/users/route";
-import { GET as DETAIL } from "@/app/api/users/[id]/route";
+import { GET as DETAIL, PUT as SET_CLASS } from "@/app/api/users/[id]/route";
 import { GET as STATS } from "@/app/api/users/[id]/stats/route";
 import { DELETE as RESET } from "@/app/api/users/[id]/progress/route";
 import { POST as ASSIGN } from "@/app/api/users/[id]/legacy/route";
@@ -30,16 +31,14 @@ describe("GET /api/users", () => {
   it("summarises vocabs, due cards and last practice per user, placeholder first", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-29T11:00:00Z"));
+    const none = { classId: null, schoolClass: null };
     mockPrisma.user.findMany.mockResolvedValue([
-      { id: "u1", remoteUser: "user-a", displayName: "A", isAdmin: false, releases: [{ lessonId: "l2" }] },
-      { id: "u2", remoteUser: "user-b", displayName: "B", isAdmin: false, releases: [] },
-      { id: "legacy", remoteUser: null, displayName: "Bisheriger Lernstand", isAdmin: false, releases: [] },
+      { id: "u1", remoteUser: "user-a", displayName: "A", isAdmin: false, releases: [{ lessonId: "l2", granted: true }], ...none },
+      { id: "u2", remoteUser: "user-b", displayName: "B", isAdmin: false, releases: [], ...none },
+      { id: "legacy", remoteUser: null, displayName: "Bisheriger Lernstand", isAdmin: false, releases: [], ...none },
     ]);
-    mockPrisma.lesson.findMany.mockResolvedValue([
-      { id: "l1", releasedToAll: true },
-      { id: "l2", releasedToAll: false },
-      { id: "l3", releasedToAll: false },
-    ]);
+    const lesson = (id: string, releasedToAll: boolean) => ({ id, releasedToAll, textbook: { language: "latein" }, classReleases: [] });
+    mockPrisma.lesson.findMany.mockResolvedValue([lesson("l1", true), lesson("l2", false), lesson("l3", false)]);
     mockPrisma.vocab.findMany.mockResolvedValue([
       { id: "a", lessonId: "l1" },
       { id: "b", lessonId: "l2" },
@@ -56,6 +55,7 @@ describe("GET /api/users", () => {
       displayName: "A",
       legacy: false,
       isAdmin: false,
+      className: null,
       vocabs: 2, // l1 für alle, l2 einzeln
       due: 1, // a ist in Fach 3 gerade geübt
       lastPracticedAt: "2026-11-28T23:30:00.000Z",
@@ -65,20 +65,89 @@ describe("GET /api/users", () => {
     expect(body[0]).toMatchObject({ legacy: true, vocabs: 3 });
     vi.useRealTimers();
   });
+
+  it("counts the lessons of the class and its subjects, with overrides (ALE-97)", async () => {
+    mockPrisma.user.findMany.mockResolvedValue([
+      {
+        id: "u1",
+        remoteUser: "user-a",
+        displayName: "A",
+        isAdmin: false,
+        classId: "ka",
+        schoolClass: { name: "Klasse A", languages: ["franzoesisch"] },
+        releases: [{ lessonId: "f2", granted: false }],
+      },
+    ]);
+    const lesson = (id: string, language: string, releasedToAll: boolean, classIds: string[] = []) => ({
+      id,
+      releasedToAll,
+      textbook: { language },
+      classReleases: classIds.map((classId) => ({ classId })),
+    });
+    mockPrisma.lesson.findMany.mockResolvedValue([lesson("l1", "latein", true), lesson("f1", "franzoesisch", false, ["ka"]), lesson("f2", "franzoesisch", true)]);
+    mockPrisma.vocab.findMany.mockResolvedValue([
+      { id: "a", lessonId: "l1" },
+      { id: "b", lessonId: "f1" },
+      { id: "c", lessonId: "f2" },
+    ]);
+    mockPrisma.progress.findMany.mockResolvedValue([]);
+    mockPrisma.attempt.groupBy.mockResolvedValue([]);
+    const [u] = await (await LIST()).json();
+    // l1: Fach nicht in der Klasse, f1: Klassenfreigabe, f2: für alle frei, aber für ihn gesperrt
+    expect(u).toMatchObject({ className: "Klasse A", vocabs: 1 });
+  });
 });
 
 describe("GET /api/users/[id]", () => {
-  it("lists all lessons with their release state for the user", async () => {
-    mockPrisma.user.findUnique.mockResolvedValue({ id: "u1", remoteUser: "user-a", displayName: "A", isAdmin: false, releases: [{ lessonId: "l2" }] });
-    mockPrisma.textbook.findMany.mockResolvedValue([
-      { id: "t", name: "Buch", language: "latein", lessons: [{ id: "l1", name: "L1", releasedToAll: true }, { id: "l2", name: "L2", releasedToAll: false }] },
-    ]);
+  it("lists class, classes and all lessons with default release and override for the user", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      id: "u1",
+      remoteUser: "user-a",
+      displayName: "A",
+      isAdmin: false,
+      classId: "ka",
+      schoolClass: { languages: ["latein"] },
+      releases: [
+        { lessonId: "l2", granted: true },
+        { lessonId: "l3", granted: false },
+      ],
+    });
+    mockPrisma.schoolClass.findMany.mockResolvedValue([{ id: "ka", name: "Klasse A" }]);
+    const l = (id: string, releasedToAll: boolean, classIds: string[] = []) => ({ id, name: id, releasedToAll, classReleases: classIds.map((classId) => ({ classId })) });
+    mockPrisma.textbook.findMany.mockResolvedValue([{ id: "t", name: "Buch", language: "latein", lessons: [l("l1", true), l("l2", false), l("l3", false, ["ka"])] }]);
     const body = await (await DETAIL(makeReq("/x"), params({ id: "u1" }))).json();
-    expect(body).toMatchObject({ id: "u1", legacy: false });
+    expect(body).toMatchObject({ id: "u1", legacy: false, classId: "ka", classes: [{ id: "ka", name: "Klasse A" }] });
     expect(body.textbooks[0].lessons).toEqual([
-      { id: "l1", name: "L1", releasedToAll: true, releasedToUser: false },
-      { id: "l2", name: "L2", releasedToAll: false, releasedToUser: true },
+      { id: "l1", name: "l1", releasedToAll: true, defaultVisible: true, override: null },
+      { id: "l2", name: "l2", releasedToAll: false, defaultVisible: false, override: "granted" },
+      { id: "l3", name: "l3", releasedToAll: false, defaultVisible: true, override: "denied" },
     ]);
+  });
+});
+
+describe("PUT /api/users/[id] (class, ALE-97)", () => {
+  it("assigns a class and removes it again", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({ remoteUser: "user-a" });
+    mockPrisma.schoolClass.findUnique.mockResolvedValue({ id: "ka" });
+    expect((await SET_CLASS(jsonReq("/x", "PUT", { classId: "ka" }), params({ id: "u1" }))).status).toBe(204);
+    expect(mockPrisma.user.update).toHaveBeenCalledWith({ where: { id: "u1" }, data: { classId: "ka" } });
+    expect((await SET_CLASS(jsonReq("/x", "PUT", { classId: null }), params({ id: "u1" }))).status).toBe(204);
+    expect(mockPrisma.user.update).toHaveBeenLastCalledWith({ where: { id: "u1" }, data: { classId: null } });
+  });
+
+  it("validates the body, unknown user or class and the placeholder", async () => {
+    expect((await SET_CLASS(jsonReq("/x", "PUT", {}), params({ id: "u1" }))).status).toBe(400);
+    expect((await SET_CLASS(jsonReq("/x", "PUT", { classId: 3 }), params({ id: "u1" }))).status).toBe(400);
+    mockPrisma.user.findUnique.mockResolvedValue(null);
+    expect((await SET_CLASS(jsonReq("/x", "PUT", { classId: null }), params({ id: "x" }))).status).toBe(404);
+    mockPrisma.user.findUnique.mockResolvedValue({ remoteUser: "user-a" });
+    mockPrisma.schoolClass.findUnique.mockResolvedValue(null);
+    const res = await SET_CLASS(jsonReq("/x", "PUT", { classId: "gone" }), params({ id: "u1" }));
+    expect(res.status).toBe(404);
+    expect((await res.json()).details).toMatch(/Klasse/);
+    mockPrisma.user.findUnique.mockResolvedValue({ remoteUser: null });
+    expect((await SET_CLASS(jsonReq("/x", "PUT", { classId: null }), params({ id: "legacy" }))).status).toBe(400);
+    expect(mockPrisma.user.update).not.toHaveBeenCalled();
   });
 
   it("404 for unknown users", async () => {
@@ -138,15 +207,17 @@ describe("POST /api/users/[id]/legacy", () => {
 });
 
 describe("/api/lessons/[id]/releases/[userId]", () => {
-  it("releases a lesson to a user and revokes it", async () => {
+  it("forces a lesson free or locked for a user and resets to the class default", async () => {
     mockPrisma.lesson.findUnique.mockResolvedValue({ id: "l1" });
     mockPrisma.user.findUnique.mockResolvedValue({ remoteUser: "user-a" });
-    expect((await RELEASE(makeReq("/x"), params({ id: "l1", userId: "u1" }))).status).toBe(204);
-    expect(mockPrisma.lessonRelease.upsert).toHaveBeenCalledWith({
-      where: { lessonId_userId: { lessonId: "l1", userId: "u1" } },
-      create: { lessonId: "l1", userId: "u1" },
-      update: {},
-    });
+    const where = { lessonId_userId: { lessonId: "l1", userId: "u1" } };
+    expect((await RELEASE(jsonReq("/x", "PUT", { granted: false }), params({ id: "l1", userId: "u1" }))).status).toBe(204);
+    expect(mockPrisma.lessonRelease.upsert).toHaveBeenCalledWith({ where, create: { lessonId: "l1", userId: "u1", granted: false }, update: { granted: false } });
+    // Ohne Body (bisheriger Aufruf): frei – auch eine bestehende Sperre wird zur Freigabe
+    expect((await RELEASE(makeReq("/x", { method: "PUT" }), params({ id: "l1", userId: "u1" }))).status).toBe(204);
+    expect(mockPrisma.lessonRelease.upsert).toHaveBeenLastCalledWith({ where, create: { lessonId: "l1", userId: "u1", granted: true }, update: { granted: true } });
+    expect((await RELEASE(jsonReq("/x", "PUT", { granted: "no" }), params({ id: "l1", userId: "u1" }))).status).toBe(400);
+    expect((await RELEASE(makeReq("/x", { method: "PUT", body: "{" }), params({ id: "l1", userId: "u1" }))).status).toBe(400);
     expect((await REVOKE(makeReq("/x"), params({ id: "l1", userId: "u1" }))).status).toBe(204);
     expect(mockPrisma.lessonRelease.deleteMany).toHaveBeenCalledWith({ where: { lessonId: "l1", userId: "u1" } });
     expect(mockPrisma.progress.deleteMany).not.toHaveBeenCalled();

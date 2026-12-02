@@ -13,10 +13,10 @@ function json(body: unknown, status = 200) {
 }
 
 const users = [
-  { id: "legacy", remoteUser: null, displayName: "Bisheriger Lernstand", legacy: true, isAdmin: false, vocabs: 5, due: 2, lastPracticedAt: "2026-11-28T10:00:00Z", hasProgress: true },
+  { id: "legacy", remoteUser: null, displayName: "Bisheriger Lernstand", legacy: true, isAdmin: false, className: null, vocabs: 5, due: 2, lastPracticedAt: "2026-11-28T10:00:00Z", hasProgress: true },
   // 23:30 UTC am 28.11. ist in Berlin schon der 29.11.
-  { id: "u1", remoteUser: "user-a", displayName: "Name A", legacy: false, isAdmin: false, vocabs: 5, due: 3, lastPracticedAt: "2026-11-28T23:30:00Z", hasProgress: true },
-  { id: "u2", remoteUser: "user-b", displayName: "user-b", legacy: false, isAdmin: false, vocabs: 4, due: 4, lastPracticedAt: null, hasProgress: false },
+  { id: "u1", remoteUser: "user-a", displayName: "Name A", legacy: false, isAdmin: false, className: "Klasse A", vocabs: 5, due: 3, lastPracticedAt: "2026-11-28T23:30:00Z", hasProgress: true },
+  { id: "u2", remoteUser: "user-b", displayName: "user-b", legacy: false, isAdmin: false, className: null, vocabs: 4, due: 4, lastPracticedAt: null, hasProgress: false },
 ];
 
 const stats = { streak: { current: 0, longest: 0, practicedToday: false }, totals: { attempts: 0, correct: 0 }, recent: { attempts: 0, correct: 0 }, days: [], lessons: [] };
@@ -26,15 +26,21 @@ const detail = {
   displayName: "Name A",
   legacy: false,
   isAdmin: false,
+  classId: "ka",
+  classes: [
+    { id: "ka", name: "Klasse A" },
+    { id: "kb", name: "Klasse B" },
+  ],
   textbooks: [
     {
       id: "t",
       name: "Buch",
       language: "latein",
       lessons: [
-        { id: "l1", name: "Frei", releasedToAll: true, releasedToUser: false },
-        { id: "l2", name: "Einzeln", releasedToAll: false, releasedToUser: true },
-        { id: "l3", name: "Zu", releasedToAll: false, releasedToUser: false },
+        { id: "l1", name: "Frei", releasedToAll: true, defaultVisible: true, override: null },
+        { id: "l2", name: "Einzeln", releasedToAll: false, defaultVisible: false, override: "granted" },
+        { id: "l3", name: "Zu", releasedToAll: false, defaultVisible: false, override: null },
+        { id: "l4", name: "Gesperrt", releasedToAll: true, defaultVisible: true, override: "denied" },
       ],
     },
   ],
@@ -66,8 +72,10 @@ describe("UserList", () => {
     render(<UserList />);
     expect(await screen.findByRole("link", { name: "Name A" })).toHaveAttribute("href", "/admin/benutzer/u1");
     expect(screen.getByText("user-a")).toBeInTheDocument();
-    expect(screen.getByTestId("summary-u1")).toHaveTextContent("Vokabeln5fällig3zuletzt geübt29.11.2026");
+    expect(screen.getByTestId("summary-u1")).toHaveTextContent("KlasseKlasse AVokabeln5fällig3zuletzt geübt29.11.2026");
+    expect(screen.getByTestId("summary-u2")).toHaveTextContent("Klassekeine");
     expect(screen.getByTestId("summary-u2")).toHaveTextContent("noch nie");
+    expect(screen.getByRole("link", { name: "Klassen verwalten" })).toHaveAttribute("href", "/admin/klassen");
   });
 
   it("resets all only after a confirmation that says it cannot be undone", async () => {
@@ -95,16 +103,37 @@ describe("UserList", () => {
 });
 
 describe("UserDetail", () => {
-  it("toggles single releases; lessons released to all stay checked and locked", async () => {
+  it("shows the effective release and overrides it per lesson (ALE-97)", async () => {
     render(<UserDetail userId="u1" />);
-    const open = await screen.findByRole("checkbox", { name: /Frei/ });
-    expect(open).toBeChecked();
-    expect(open).toBeDisabled();
-    expect(screen.getByRole("checkbox", { name: "Einzeln" })).toBeChecked();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Zu" }));
+    const zu = (await screen.findByRole("combobox", { name: "Freigabe Zu" })) as HTMLSelectElement;
+    expect([...zu.options].map((o) => o.textContent)).toEqual(["wie Klasse (gesperrt)", "immer frei", "immer gesperrt"]);
+    expect(zu.value).toBe("");
+    expect(screen.getByTestId("visible-l1")).toHaveTextContent("frei");
+    expect(screen.getByTestId("visible-l2")).toHaveTextContent("frei");
+    expect(screen.getByTestId("visible-l3")).toHaveTextContent("gesperrt");
+    expect(screen.getByTestId("visible-l4")).toHaveTextContent("gesperrt");
+    expect((screen.getByRole("combobox", { name: "Freigabe Gesperrt" }) as HTMLSelectElement).value).toBe("denied");
+
+    fireEvent.change(zu, { target: { value: "granted" } });
     await waitFor(() => expect(calls("PUT")).toEqual(["/api/lessons/l3/releases/u1"]));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Einzeln" }));
+    expect(fetchMock.mock.calls.find(([, init]) => init?.method === "PUT")?.[1].body).toBe(JSON.stringify({ granted: true }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Freigabe Frei" }), { target: { value: "denied" } });
+    await waitFor(() => expect(calls("PUT")).toEqual(["/api/lessons/l3/releases/u1", "/api/lessons/l1/releases/u1"]));
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "PUT")[1][1].body).toBe(JSON.stringify({ granted: false }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Freigabe Einzeln" }), { target: { value: "" } });
     await waitFor(() => expect(calls("DELETE")).toEqual(["/api/lessons/l2/releases/u1"]));
+  });
+
+  it("assigns a class or none (ALE-97)", async () => {
+    render(<UserDetail userId="u1" />);
+    const select = (await screen.findByRole("combobox", { name: "Klasse" })) as HTMLSelectElement;
+    expect(select.value).toBe("ka");
+    expect([...select.options].map((o) => o.textContent)).toEqual(["Keine Klasse", "Klasse A", "Klasse B"]);
+    fireEvent.change(select, { target: { value: "kb" } });
+    await waitFor(() => expect(calls("PUT")).toEqual(["/api/users/u1"]));
+    expect(fetchMock.mock.calls.find(([, init]) => init?.method === "PUT")?.[1].body).toBe(JSON.stringify({ classId: "kb" }));
+    fireEvent.change(select, { target: { value: "" } });
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "PUT")[1][1].body).toBe(JSON.stringify({ classId: null })));
   });
 
   it("shows this user's statistics", async () => {
@@ -128,6 +157,7 @@ describe("UserDetail", () => {
     render(<UserDetail userId="legacy" />);
     const button = await screen.findByRole("button", { name: "Bisherigen Lernstand löschen" });
     expect(screen.queryByText("Freigegebene Lektionen")).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Klasse" })).not.toBeInTheDocument();
     confirmMock.mockReturnValue(true);
     fireEvent.click(button);
     expect(confirmMock.mock.calls[0][0]).toMatch(/keinem Benutzer mehr zugeordnet.*nicht rückgängig/);

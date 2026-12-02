@@ -83,7 +83,7 @@ describe.each([
 });
 
 describe("language accents in design bunt", () => {
-  it.each(["lang-latein", "lang-englisch"])("%s works as text on cards and background and behind white text", (token) => {
+  it.each(["lang-latein", "lang-englisch", "lang-franzoesisch"])("%s works as text on cards and background and behind white text", (token) => {
     expect(contrast(bunt[token], bunt.card)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(bunt[token], bunt.background)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(WHITE, bunt[token])).toBeGreaterThanOrEqual(4.5);

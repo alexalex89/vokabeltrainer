@@ -71,6 +71,7 @@
   /* Sprach-Akzentfarben, nur im Design „Bunt“ genutzt (bunt:-Klassen) */
   --lang-latein: #c2410c;
   --lang-englisch: #1d4ed8;
+  --lang-franzoesisch: #047857;
 }
 
 .dark {
@@ -129,6 +130,10 @@
 
 [data-language="englisch"] {
   --lang: var(--lang-englisch);
+}
+
+[data-language="franzoesisch"] {
+  --lang: var(--lang-franzoesisch);
 }
 
 /* Feedback-Animationen (nur Design „Bunt“, die Komponenten setzen sie nur ohne reduzierte Bewegung) */

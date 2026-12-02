@@ -14,6 +14,8 @@ export interface UserSummary {
   displayName: string;
   legacy: boolean;
   isAdmin: boolean;
+  /** Klasse (ALE-97), null = keine. */
+  className: string | null;
   vocabs: number;
   due: number;
   lastPracticedAt: string | null;
@@ -55,9 +57,14 @@ export function UserList() {
   return (
     <div className="space-y-6">
       <div className="space-y-1">
-        <Link href="/admin" className="inline-flex min-h-11 items-center text-sm text-muted-foreground underline-offset-2 hover:underline">
-          ← Vokabeln verwalten
-        </Link>
+        <div className="flex flex-wrap gap-x-4">
+          <Link href="/admin" className="inline-flex min-h-11 items-center text-sm text-muted-foreground underline-offset-2 hover:underline">
+            ← Vokabeln verwalten
+          </Link>
+          <Link href="/admin/klassen" className="inline-flex min-h-11 items-center text-sm text-muted-foreground underline-offset-2 hover:underline">
+            Klassen verwalten
+          </Link>
+        </div>
         <h1 className="text-xl font-semibold">Benutzer verwalten</h1>
         <p className="text-sm text-muted-foreground">Hier erscheint jeder, der den Trainer mit seinem eigenen Konto geöffnet hat.</p>
       </div>
@@ -78,7 +85,8 @@ export function UserList() {
                   </Link>
                   {u.displayName !== u.remoteUser && <div className="text-xs break-all text-muted-foreground">{u.remoteUser}</div>}
                 </div>
-                <dl className="flex gap-4 text-sm" data-testid={`summary-${u.id}`}>
+                <dl className="flex flex-wrap gap-4 text-sm" data-testid={`summary-${u.id}`}>
+                  <Stat label="Klasse" value={u.className ?? "keine"} />
                   <Stat label="Vokabeln" value={String(u.vocabs)} />
                   <Stat label="fällig" value={String(u.due)} />
                   <Stat label="zuletzt geübt" value={u.lastPracticedAt ? formatBerlinDate(u.lastPracticedAt) : "noch nie"} />

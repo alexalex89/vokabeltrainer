@@ -114,7 +114,10 @@ describe("AdminHome lesson release (ALE-91)", () => {
       layoutHint: "",
       lessons: [
         { id: "l1", name: "Frei", releasedToAll: true, _count: { vocabs: 3, releases: 0 } },
-        { id: "l2", name: "Neu", releasedToAll: false, _count: { vocabs: 2, releases: 2 } },
+        { id: "l2", name: "Neu", releasedToAll: false, _count: { vocabs: 2, releases: 2, classReleases: 0 } },
+        { id: "l3", name: "Klasse", releasedToAll: false, _count: { vocabs: 1, releases: 1, classReleases: 2 } },
+        { id: "l4", name: "Eine Klasse", releasedToAll: false, _count: { vocabs: 1, releases: 0, classReleases: 1 } },
+        { id: "l5", name: "Zu", releasedToAll: false, _count: { vocabs: 1, releases: 0, classReleases: 0 } },
       ],
     },
   ];
@@ -129,17 +132,21 @@ describe("AdminHome lesson release (ALE-91)", () => {
     render(<AdminHome />);
     expect(await screen.findByTestId("release-l1")).toHaveTextContent("für alle frei");
     expect(screen.getByTestId("release-l2")).toHaveTextContent("gesperrt, für 2 einzeln frei");
+    expect(screen.getByTestId("release-l3")).toHaveTextContent("gesperrt, für 2 Klassen und für 1 einzeln frei");
+    expect(screen.getByTestId("release-l4")).toHaveTextContent("gesperrt, für 1 Klasse frei");
+    expect(screen.getByTestId("release-l5")).toHaveTextContent(/· gesperrt$/);
     expect(screen.getByRole("link", { name: "Benutzer verwalten" })).toHaveAttribute("href", "/admin/benutzer");
+    expect(screen.getByRole("link", { name: "Klassen verwalten" })).toHaveAttribute("href", "/admin/klassen");
   });
 
   it("releases a locked lesson to everyone and locks a released one", async () => {
     render(<AdminHome />);
-    fireEvent.click(await screen.findByRole("button", { name: "Für alle freigeben" }));
+    fireEvent.click((await screen.findAllByRole("button", { name: "Für alle freigeben" }))[0]);
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/lessons/l2", expect.objectContaining({ method: "PUT", body: JSON.stringify({ releasedToAll: true }) })));
     const confirmMock = vi.fn().mockReturnValue(false);
     vi.stubGlobal("confirm", confirmMock);
     fireEvent.click(screen.getByRole("button", { name: "Sperren" }));
-    expect(confirmMock.mock.calls[0][0]).toMatch(/„Frei“ für alle sperren.*Lernstand bleibt erhalten/);
+    expect(confirmMock.mock.calls[0][0]).toMatch(/„Frei“ für alle sperren.*keine Klassen- oder Einzelfreigabe.*Lernstand bleibt erhalten/);
     expect(fetchMock.mock.calls.filter(([url]) => url === "/api/lessons/l1")).toEqual([]);
     confirmMock.mockReturnValue(true);
     fireEvent.click(screen.getByRole("button", { name: "Sperren" }));

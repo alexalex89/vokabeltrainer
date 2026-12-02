@@ -5,6 +5,7 @@ import {
   gradeGerman,
   gradeExact,
   gradeEnglish,
+  gradeFrench,
   gradeStemForms,
   gradeGenitive,
   gradeGenus,
@@ -278,5 +279,57 @@ describe("gradeCard", () => {
     const r = gradeCard(v, "latein", { meaning: "preisne", stemForms: "laudo, laudavi, laudatum" });
     expect(r.correct).toBe(true);
     expect(r.fields[0]).toMatchObject({ name: "meaning", typo: true, expected: "preisen" });
+  });
+});
+
+describe("French (ALE-97)", () => {
+  const fr = (over: Partial<VocabForGrading> = {}): VocabForGrading => ({
+    term: "la maison",
+    meanings: ["das Haus"],
+    wordType: "noun",
+    stemForms: null,
+    genitive: null,
+    genus: null,
+    irregular: false,
+    simplePast: null,
+    pastParticiple: null,
+    ...over,
+  });
+
+  it("German is shown, French is typed; case and outer spaces do not matter", () => {
+    expect(requiredFields(fr(), "franzoesisch")).toEqual(["term"]);
+    expect(gradeFrench("  La Maison ", "la maison").correct).toBe(true);
+    expect(gradeFrench("maison", "la maison").correct).toBe(false);
+    expect(gradeFrench("", "la maison").correct).toBe(false);
+  });
+
+  it("accents count", () => {
+    expect(gradeFrench("l'ecole", "l'école").correct).toBe(false);
+    expect(gradeFrench("l'école", "l'école").correct).toBe(true);
+    expect(gradeFrench("ou", "où").correct).toBe(false);
+    expect(gradeFrench("garcon", "garçon").correct).toBe(false);
+  });
+
+  it("decomposed accents and typographic apostrophes are accepted", () => {
+    expect(gradeFrench("l’école", "l'école").correct).toBe(true);
+    expect(gradeFrench("l'école", "l’école").correct).toBe(true);
+    expect(gradeFrench("aujourdʼhui", "aujourd'hui").correct).toBe(true);
+  });
+
+  it("one of several alternatives is enough", () => {
+    expect(gradeFrench("le vélo", "le vélo / la bicyclette").correct).toBe(true);
+    expect(gradeFrench("la bicyclette", "le vélo; la bicyclette").correct).toBe(true);
+  });
+
+  it("asks the genus of nouns only when stored, and grades it like Latin", () => {
+    const v = fr({ term: "l'école", genus: "f" });
+    expect(requiredFields(v, "franzoesisch")).toEqual(["term", "genus"]);
+    expect(requiredFields(fr({ wordType: "other", genus: "f" }), "franzoesisch")).toEqual(["term"]);
+    expect(gradeCard(v, "franzoesisch", { term: "l’école", genus: "f" }).correct).toBe(true);
+    expect(gradeCard(v, "franzoesisch", { term: "l'école", genus: "m" }).correct).toBe(false);
+  });
+
+  it("English-only fields are never asked in French", () => {
+    expect(requiredFields(fr({ wordType: "verb", term: "aller", irregular: true, simplePast: "x", pastParticiple: "allé" }), "franzoesisch")).toEqual(["term"]);
   });
 });

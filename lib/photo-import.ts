@@ -1,5 +1,5 @@
 import { parseVocabDraft } from "@/lib/vocab-input";
-import type { Language, VocabDraft } from "@/lib/types";
+import { LANGUAGE_LABELS, type Language, type VocabDraft } from "@/lib/types";
 
 export const DEFAULT_OPENAI_MODEL = "gpt-4.1-mini";
 export const OPENAI_URL = "https://api.openai.com/v1/chat/completions";
@@ -67,19 +67,42 @@ const ENGLISH_ITEM = {
   },
 } as const;
 
+/** Französisch (ALE-97): Begriff wie im Buch, Genus nur, wenn das Buch es eigens angibt. */
+const FRENCH_ITEM = {
+  type: "object",
+  additionalProperties: false,
+  required: ["franzoesisch", "bedeutungen", "wortart", "genus", "beispiel"],
+  properties: {
+    franzoesisch: {
+      type: "string",
+      description: "Französisches Wort oder Wendung genau wie im Buch, mit Akzenten und mit Artikel, wenn er dort steht. Mehrere gleichwertige Schreibweisen mit '/' trennen.",
+    },
+    bedeutungen: meanings,
+    wortart: { type: "string", enum: ["verb", "substantiv", "sonstige"] },
+    genus: {
+      type: ["string", "null"],
+      enum: ["m", "f", null],
+      description: "Nur bei Substantiven und nur, wenn das Buch das Genus eigens angibt (z. B. 'f.' oder 'm.'); sonst null.",
+    },
+    beispiel,
+  },
+} as const;
+
+const ITEMS = { latein: LATIN_ITEM, englisch: ENGLISH_ITEM, franzoesisch: FRENCH_ITEM } as const;
+
 export function buildSchema(language: Language) {
   return {
     type: "object",
     additionalProperties: false,
     required: ["vokabeln"],
     properties: {
-      vokabeln: { type: "array", items: language === "latein" ? LATIN_ITEM : ENGLISH_ITEM },
+      vokabeln: { type: "array", items: ITEMS[language] },
     },
   };
 }
 
 export function buildPrompt(language: Language, layoutHint: string): string {
-  const lang = language === "latein" ? "Latein" : "Englisch";
+  const lang = LANGUAGE_LABELS[language];
   const lines = [
     `Du extrahierst Vokabeln (${lang}–Deutsch) aus dem Foto einer Schulbuch-Vokabelseite.`,
     "Übernimm jede Vokabel der Seite genau einmal, in der Reihenfolge des Buchs. Erfinde nichts; unleserliche Einträge lässt du weg.",
@@ -90,6 +113,11 @@ export function buildPrompt(language: Language, layoutHint: string): string {
       "Ergänze keine Formen aus deinem Wissen: Was nicht auf dem Foto steht, ist null.",
       "Substantive: Genus m/f/n. Genitiv Singular nur, wenn er auf dem Foto steht; eine Abkürzung wie '-ī' dann voll ausschreiben.",
       "Verben: Stammformen nur, wenn sie auf dem Foto stehen, und nur die dort genannten (steht nur 'moneō', dann nur 'moneō'); ohne das Lemma selbst, kommagetrennt. Längenzeichen wie im Buch übernehmen.",
+    );
+  } else if (language === "franzoesisch") {
+    lines.push(
+      "Übernimm die Schreibweise exakt wie im Buch, mit allen Akzenten (é, è, ê, à, ç, ô, î, ï …) und Apostrophen.",
+      "Substantive mit Artikel, wenn er im Buch steht. Genus m/f nur, wenn das Buch es eigens angibt, sonst null. Ergänze keine Formen aus deinem Wissen.",
     );
   } else {
     lines.push("Unregelmäßige Verben: Simple Past und Past Participle angeben; alternative Formen mit '/' trennen.");
@@ -104,6 +132,14 @@ interface LatinItem {
   wortart: string;
   stammformen: string | null;
   genitiv: string | null;
+  genus: string | null;
+  beispiel: string | null;
+}
+
+interface FrenchItem {
+  franzoesisch: string;
+  bedeutungen: string[];
+  wortart: string;
   genus: string | null;
   beispiel: string | null;
 }
@@ -136,6 +172,11 @@ export function mapItems(language: Language, items: unknown[]): { drafts: VocabD
               example: i.beispiel,
             };
           })()
+        : language === "franzoesisch"
+        ? (() => {
+            const i = item as FrenchItem;
+            return { term: i.franzoesisch, meanings: i.bedeutungen, wordType: i.wortart, genus: i.wortart === "substantiv" ? i.genus : null, example: i.beispiel };
+          })()
         : (() => {
             const i = item as EnglishItem;
             return {
@@ -148,7 +189,7 @@ export function mapItems(language: Language, items: unknown[]): { drafts: VocabD
               example: i.beispiel,
             };
           })();
-    const parsed = parseVocabDraft(raw);
+    const parsed = parseVocabDraft(raw, language);
     if (parsed.ok) drafts.push(parsed.value);
     else skipped.push(parsed.error);
   }

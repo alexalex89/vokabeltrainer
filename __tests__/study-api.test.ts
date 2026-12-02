@@ -15,13 +15,14 @@ import { GET } from "@/app/api/study/route";
 
 const LEARNER = as("user-a");
 /** Sichtbare Lektionen eines Lernenden ohne Admin-Rolle (ALE-91). */
-const visibleFor = (userId: string) => ({ OR: [{ releasedToAll: true }, { releases: { some: { userId } } }] });
+// Benutzer ohne Klasse (ALE-97): für alle frei oder einzeln erzwungen frei, ohne erzwungene Sperre
+const visibleFor = (userId: string) => ({ OR: [{ releases: { some: { userId, granted: true } } }, { AND: [{ releasedToAll: true }, { releases: { none: { userId, granted: false } } }] }] });
 const get = (url: string, init: { headers: Record<string, string> } = LEARNER) => GET(makeReq(url, init));
 const lesson = { id: "l1", name: "Lektion 1", textbook: { name: "Buch A" } };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockPrisma.user.upsert.mockResolvedValue({ id: "u1" });
+  mockPrisma.user.upsert.mockResolvedValue({ id: "u1", classId: null, schoolClass: null });
 });
 
 describe("GET /api/study (ALE-96)", () => {

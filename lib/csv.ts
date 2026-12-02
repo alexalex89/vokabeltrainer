@@ -98,7 +98,7 @@ function detectDelimiter(headerLine: string): string {
   return commas > semis ? "," : ";";
 }
 
-export function importCsv(input: string): { drafts: VocabDraft[]; errors: CsvError[] } {
+export function importCsv(input: string, language?: string): { drafts: VocabDraft[]; errors: CsvError[] } {
   const text = input.replace(/^﻿/, "");
   const delimiter = detectDelimiter(text.split(/\r?\n/, 1)[0] ?? "");
   const [header, ...rows] = parseCsv(text, delimiter);
@@ -117,7 +117,7 @@ export function importCsv(input: string): { drafts: VocabDraft[]; errors: CsvErr
       const field = COLUMN_TO_FIELD[col as Column];
       if (field) raw[field] = row.fields[i] ?? "";
     });
-    const parsed = parseVocabDraft(raw);
+    const parsed = parseVocabDraft(raw, language);
     if (parsed.ok) drafts.push(parsed.value);
     else errors.push({ line: row.line, message: parsed.error });
   }

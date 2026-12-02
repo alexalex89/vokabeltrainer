@@ -44,6 +44,15 @@ describe("PracticeSession", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it("French (ALE-97): the typed field is labelled French and the genus offers only m and f", async () => {
+    const card = { id: "f1", prompt: "die Schule", wordType: "noun", lessonName: "Unité 1", fields: ["term", "genus"] };
+    fetchMock.mockImplementation(() => Promise.resolve(json({ cards: [card] })));
+    render(<PracticeSession language="franzoesisch" mode="leitner" />);
+    expect(await screen.findByTestId("prompt")).toHaveTextContent("die Schule");
+    expect(screen.getByLabelText("Französisch")).toBeInTheDocument();
+    expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["m", "f"]);
+  });
+
   it("asks the required fields, submits once even on double submit, shows feedback and moves on", async () => {
     let resolveAnswer: (r: Response) => void = () => {};
     fetchMock.mockImplementation((url: string) => {

@@ -3,7 +3,7 @@ import { badRequest, notFound, serverError } from "@/lib/api";
 import { progressState, resolveLearner, visibleLessonWhere } from "@/lib/learner";
 import { ERROR_WINDOW_DAYS, pickSession, rankErrors } from "@/lib/leitner";
 import { toCard } from "@/lib/practice";
-import { isLanguage, isMode } from "@/lib/types";
+import { LANGUAGES, isLanguage, isMode } from "@/lib/types";
 import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
   const language = sp.get("language");
   const mode = sp.get("mode") ?? "leitner";
   const lessonId = sp.get("lessonId") || null;
-  if (!isLanguage(language)) return badRequest("language must be latein or englisch");
+  if (!isLanguage(language)) return badRequest(`language must be one of: ${LANGUAGES.join(", ")}`);
   if (!isMode(mode)) return badRequest("mode must be leitner, test or errors");
   if (mode === "test" && !lessonId) return badRequest("lessonId is required in test mode");
 

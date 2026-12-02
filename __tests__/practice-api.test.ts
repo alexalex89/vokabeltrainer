@@ -17,7 +17,8 @@ import { POST } from "@/app/api/practice/answer/route";
 const SOLUTION_KEYS = ["term", "meanings", "stemForms", "genitive", "genus", "simplePast", "pastParticiple", "example"];
 const LEARNER = as("user-a");
 /** Sichtbare Lektionen eines Lernenden ohne Admin-Rolle (ALE-91). */
-const visibleFor = (userId: string) => ({ OR: [{ releasedToAll: true }, { releases: { some: { userId } } }] });
+// Benutzer ohne Klasse (ALE-97): für alle frei oder einzeln erzwungen frei, ohne erzwungene Sperre
+const visibleFor = (userId: string) => ({ OR: [{ releases: { some: { userId, granted: true } } }, { AND: [{ releasedToAll: true }, { releases: { none: { userId, granted: false } } }] }] });
 /** Lernstand des Benutzers an der Vokabel (Prisma-Include `progress`). */
 const progress = (box: number, lastAskedAt: Date | null = null) => ({ progress: [{ box, lastAskedAt }] });
 
@@ -26,7 +27,7 @@ const post = (body: unknown, init: { headers: Record<string, string> } = LEARNER
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockPrisma.user.upsert.mockResolvedValue({ id: "u1" });
+  mockPrisma.user.upsert.mockResolvedValue({ id: "u1", classId: null, schoolClass: null });
 });
 
 describe("GET /api/practice", () => {
@@ -195,7 +196,7 @@ describe("POST /api/practice/answer", () => {
   it("test and errors mode do not change box or lastAskedAt", async () => {
     for (const mode of ["test", "errors"]) {
       vi.clearAllMocks();
-      mockPrisma.user.upsert.mockResolvedValue({ id: "u1" });
+      mockPrisma.user.upsert.mockResolvedValue({ id: "u1", classId: null, schoolClass: null });
       mockPrisma.vocab.findFirst.mockResolvedValue(withLesson(progress(4)));
       const body = await (await post({ vocabId: "v1", mode, answers: { meaning: "Herr" } })).json();
       expect(body.box).toBe(4);
