@@ -33,25 +33,33 @@ export function ClassAdmin() {
   const [textbooks, setTextbooks] = useState<Textbook[]>([]);
   const [error, setError] = useState<Error | null>(null);
   const [name, setName] = useState("");
+  // Während einer Änderung sind die Klassenkarten gesperrt: Jede Änderung rechnet mit dem zuletzt geladenen Stand
+  const [busy, setBusy] = useState(false);
 
-  const load = useCallback(() => {
-    Promise.all([api<SchoolClassSummary[]>("/api/classes"), api<Textbook[]>("/api/textbooks")])
-      .then(([c, t]) => {
-        setClasses(c);
-        setTextbooks(t);
-      })
-      .catch((e: Error) => setError(e));
-  }, []);
-  useEffect(load, [load]);
+  const load = useCallback(
+    () =>
+      Promise.all([api<SchoolClassSummary[]>("/api/classes"), api<Textbook[]>("/api/textbooks")])
+        .then(([c, t]) => {
+          setClasses(c);
+          setTextbooks(t);
+        })
+        .catch((e: Error) => setError(e)),
+    [],
+  );
+  useEffect(() => {
+    load();
+  }, [load]);
 
   async function run(action: () => Promise<unknown>) {
     setError(null);
+    setBusy(true);
     try {
       await action();
     } catch (e) {
       setError(e as Error);
     }
-    load();
+    await load();
+    setBusy(false);
   }
 
   const create = (e: React.FormEvent) => {
@@ -88,7 +96,7 @@ export function ClassAdmin() {
       {classes && classes.length === 0 && <p className="text-muted-foreground">Noch keine Klassen angelegt.</p>}
 
       {classes?.map((c) => (
-        <ClassCard key={c.id} schoolClass={c} textbooks={textbooks} run={run} />
+        <ClassCard key={c.id} schoolClass={c} textbooks={textbooks} run={run} busy={busy} />
       ))}
 
       <Card>
@@ -108,7 +116,17 @@ export function ClassAdmin() {
   );
 }
 
-function ClassCard({ schoolClass: c, textbooks, run }: { schoolClass: SchoolClassSummary; textbooks: Textbook[]; run: (a: () => Promise<unknown>) => void }) {
+function ClassCard({
+  schoolClass: c,
+  textbooks,
+  run,
+  busy,
+}: {
+  schoolClass: SchoolClassSummary;
+  textbooks: Textbook[];
+  run: (a: () => Promise<unknown>) => void;
+  busy: boolean;
+}) {
   const released = new Set(c.lessonIds);
   const books = textbooks.filter((t) => c.languages.includes(t.language) && t.lessons.length > 0);
 
@@ -137,10 +155,10 @@ function ClassCard({ schoolClass: c, textbooks, run }: { schoolClass: SchoolClas
             {c.name} <span className="text-sm font-normal text-muted-foreground">· {c.userCount === 1 ? "1 Benutzer" : `${c.userCount} Benutzer`}</span>
           </span>
           <span className="flex gap-1">
-            <Button variant="ghost" size="sm" onClick={rename}>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={rename}>
               Umbenennen
             </Button>
-            <Button variant="ghost" size="sm" onClick={remove}>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={remove}>
               Löschen
             </Button>
           </span>
@@ -152,7 +170,13 @@ function ClassCard({ schoolClass: c, textbooks, run }: { schoolClass: SchoolClas
           <div className="flex flex-wrap gap-x-4">
             {LANGUAGES.map((l) => (
               <label key={l} className="flex min-h-11 items-center gap-2">
-                <input type="checkbox" className="size-5 accent-primary" checked={c.languages.includes(l)} onChange={(e) => setLanguage(l, e.target.checked)} />
+                <input
+                  type="checkbox"
+                  className="size-5 accent-primary"
+                  checked={c.languages.includes(l)}
+                  disabled={busy}
+                  onChange={(e) => setLanguage(l, e.target.checked)}
+                />
                 {LANGUAGE_LABELS[l]}
               </label>
             ))}
@@ -176,7 +200,7 @@ function ClassCard({ schoolClass: c, textbooks, run }: { schoolClass: SchoolClas
                         type="checkbox"
                         className="size-5 shrink-0 accent-primary"
                         checked={l.releasedToAll || released.has(l.id)}
-                        disabled={l.releasedToAll}
+                        disabled={l.releasedToAll || busy}
                         onChange={(e) => toggle(l.id, e.target.checked)}
                       />
                       <span className="min-w-0 break-words">{l.name}</span>

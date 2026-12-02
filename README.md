@@ -54,7 +54,8 @@ Fehlerliste, Statistik und Lernserie sowie Foto- und CSV-Import.
 - Lateinische Formen sowie englische Wörter und Formen müssen exakt stimmen. Längenzeichen werden
   ignoriert.
 - Französische Wörter müssen exakt stimmen, Akzente zählen („ecole“ statt „école“ ist falsch).
-  Typografische Apostrophe („l’école“, wie sie die Handy-Tastatur setzt) gelten wie „'“. Im
+  Typografische Apostrophe („l’école“, wie sie die Handy-Tastatur setzt) gelten wie „'“, die Ligaturen
+  „œ“/„æ“ dürfen als „oe“/„ae“ getippt werden. Im
   Französischen gibt es kein Neutrum; Genus „n“ wird beim Speichern abgelehnt. Alternativen werden mit `/` oder `;` hinterlegt („was/were“), und eine davon genügt. Bei
   englischen Verben ist ein führendes „to“ optional.
 - Hinterlegt wird nur, was im Buch steht, und alles Hinterlegte wird abgefragt. Nennt das Buch bei

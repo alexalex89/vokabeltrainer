@@ -130,9 +130,14 @@ export function gradeEnglish(input: string, term: string): GradeResult {
   return { correct, typo: false, expected: term };
 }
 
-/** Apostroph-Varianten (iOS setzt "’") vereinheitlichen; NFC, damit ein zerlegt eingegebener Akzent zählt. */
+/**
+ * Apostroph-Varianten (iOS setzt "’") vereinheitlichen; NFC, damit ein zerlegt eingegebener Akzent zählt.
+ * Die Ligaturen œ/æ gelten wie "oe"/"ae" (auf Handy-Tastaturen schwer zu finden); Akzente zählen weiter.
+ */
 function normFrench(s: string): string {
-  return normalize(s.normalize("NFC").replace(/[’‘ʼ´`]/g, "'"));
+  return normalize(s.normalize("NFC").replace(/[’‘ʼ´`]/g, "'"))
+    .replace(/œ/g, "oe")
+    .replace(/æ/g, "ae");
 }
 
 export function gradeFrench(input: string, term: string): GradeResult {

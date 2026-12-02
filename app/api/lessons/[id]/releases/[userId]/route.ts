@@ -19,6 +19,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
     } catch {
       return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
     }
+    if (body !== null && (typeof body !== "object" || Array.isArray(body))) return badRequest("body must be an object");
     const value = (body as { granted?: unknown } | null)?.granted;
     if (value !== undefined && typeof value !== "boolean") return badRequest("granted must be a boolean");
     granted = value ?? true;

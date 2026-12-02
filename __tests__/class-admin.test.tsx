@@ -71,6 +71,18 @@ describe("ClassAdmin", () => {
     await waitFor(() => expect(sent("DELETE")).toEqual([["/api/lessons/l2/class-releases/ka", null]]));
   });
 
+  it("locks the class while a change is running, so a second click cannot work on a stale subject list", async () => {
+    let finish: (r: Response) => void = () => {};
+    render(<ClassAdmin />);
+    const a = await screen.findByTestId("class-ka");
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((r) => (finish = r)));
+    fireEvent.click(within(a).getByRole("checkbox", { name: "Englisch" }));
+    expect(within(a).getByRole("checkbox", { name: "Französisch" })).toBeDisabled();
+    expect(within(a).getByRole("checkbox", { name: "L3" })).toBeDisabled();
+    finish(new Response(null, { status: 204 }));
+    await waitFor(() => expect(within(screen.getByTestId("class-ka")).getByRole("checkbox", { name: "Französisch" })).toBeEnabled());
+  });
+
   it("changes the subjects", async () => {
     render(<ClassAdmin />);
     const a = await screen.findByTestId("class-ka");

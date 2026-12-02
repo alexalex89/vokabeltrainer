@@ -218,6 +218,9 @@ describe("/api/lessons/[id]/releases/[userId]", () => {
     expect(mockPrisma.lessonRelease.upsert).toHaveBeenLastCalledWith({ where, create: { lessonId: "l1", userId: "u1", granted: true }, update: { granted: true } });
     expect((await RELEASE(jsonReq("/x", "PUT", { granted: "no" }), params({ id: "l1", userId: "u1" }))).status).toBe(400);
     expect((await RELEASE(makeReq("/x", { method: "PUT", body: "{" }), params({ id: "l1", userId: "u1" }))).status).toBe(400);
+    expect((await RELEASE(makeReq("/x", { method: "PUT", body: "5" }), params({ id: "l1", userId: "u1" }))).status).toBe(400);
+    expect((await RELEASE(makeReq("/x", { method: "PUT", body: "[]" }), params({ id: "l1", userId: "u1" }))).status).toBe(400);
+    expect(mockPrisma.lessonRelease.upsert).toHaveBeenCalledTimes(2);
     expect((await REVOKE(makeReq("/x"), params({ id: "l1", userId: "u1" }))).status).toBe(204);
     expect(mockPrisma.lessonRelease.deleteMany).toHaveBeenCalledWith({ where: { lessonId: "l1", userId: "u1" } });
     expect(mockPrisma.progress.deleteMany).not.toHaveBeenCalled();

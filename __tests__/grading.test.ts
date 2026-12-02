@@ -316,6 +316,15 @@ describe("French (ALE-97)", () => {
     expect(gradeFrench("aujourdʼhui", "aujourd'hui").correct).toBe(true);
   });
 
+  it("the ligatures œ/æ may be typed as oe/ae, accents still count", () => {
+    expect(gradeFrench("la soeur", "la sœur").correct).toBe(true);
+    expect(gradeFrench("le Cœur", "le coeur").correct).toBe(true);
+    expect(gradeFrench("la soeur", "la sœur").expected).toBe("la sœur");
+    expect(gradeFrench("un oeuf", "un œuf").correct).toBe(true);
+    expect(gradeFrench("l'oeuvre", "l'œuvre").correct).toBe(true);
+    expect(gradeFrench("leve", "lève").correct).toBe(false);
+  });
+
   it("one of several alternatives is enough", () => {
     expect(gradeFrench("le vélo", "le vélo / la bicyclette").correct).toBe(true);
     expect(gradeFrench("la bicyclette", "le vélo; la bicyclette").correct).toBe(true);
