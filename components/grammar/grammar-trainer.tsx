@@ -16,7 +16,15 @@ const keepFocus = (e: React.MouseEvent) => e.preventDefault();
 
 export const QUICK_TOPICS: readonly Topic[] = ["dativ", "esse-posse"];
 
-export const topicHref = (topic: Topic) => `/grammatik?topic=${topic}`;
+/** „Fällige Grammatik“ (ALE-101): Runde aus fälligen bzw. schwachen Fertigkeiten statt eines Themas. */
+export const DUE = "faellig";
+export type TrainerTopic = Topic | typeof DUE;
+export const DUE_LABEL = "Fällige Grammatik";
+export const LOOKUP_HREF = "/grammatik/nachschlagen";
+
+export const topicHref = (topic: TrainerTopic) => `/grammatik?topic=${topic}`;
+const topicLabel = (topic: TrainerTopic) => (topic === DUE ? DUE_LABEL : TOPIC_LABELS[topic]);
+const tasksUrl = (topic: TrainerTopic) => (topic === DUE ? "/api/grammar/due" : `/api/grammar/tasks?topic=${topic}`);
 
 /** Für den Benutzer freigeschaltete Themen (ALE-100); null solange geladen wird. */
 export function useGrammarTopics(enabled = true): { topics: Topic[] | null; error: Error | null } {
@@ -50,6 +58,22 @@ export function GrammarTopics() {
         <p className="text-sm text-muted-foreground">Formen bestimmen, bilden und umformen – mit den Wörtern und der Grammatik deiner freigegebenen Lektionen.</p>
       </div>
       {topics.length === 0 && <p data-testid="no-grammar">{NO_GRAMMAR_MESSAGE}</p>}
+      {topics.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Wiederholen</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-2">
+            {/* ALE-101: was fällig oder schwach ist, wählt die App */}
+            <Button asChild className="h-14 text-base">
+              <Link href={topicHref(DUE)}>{DUE_LABEL}</Link>
+            </Button>
+            <Button asChild variant="secondary" className="h-11">
+              <Link href={LOOKUP_HREF}>Nachschlagen: Formen und Regeln</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      )}
       {quick.length > 0 && (
         <Card>
           <CardHeader>
@@ -95,10 +119,13 @@ const NOUN_ROWS: [FeatureKey, FeatureKey][] = [
 const rowsFor = (key: FeatureKey) => (isVerbKey(key) ? VERB_ROWS : NOUN_ROWS);
 const rowLabel = (key: FeatureKey) => describe(key).replace(/ (Sg|Pl)\.$/, "");
 
-/** Eine Runde Aufgaben zu einem Thema; jede Antwort bewertet der Server. */
-export function GrammarTrainer({ topic }: { topic: Topic }) {
+/** Warum eine Runde leer ist (ALE-100: Thema gesperrt; ALE-101: nichts fällig bzw. keine Wörter). */
+type EmptyReason = "locked" | "nothing-due" | "no-words" | null;
+
+/** Eine Runde Aufgaben zu einem Thema oder aus der fälligen Grammatik (ALE-101); jede Antwort bewertet der Server. */
+export function GrammarTrainer({ topic }: { topic: TrainerTopic }) {
   const [tasks, setTasks] = useState<Task[] | null>(null);
-  const [locked, setLocked] = useState(false);
+  const [empty, setEmpty] = useState<EmptyReason>(null);
   const [error, setError] = useState<Error | null>(null);
   const [submitError, setSubmitError] = useState<Error | null>(null);
   const [index, setIndex] = useState(0);
@@ -118,11 +145,11 @@ export function GrammarTrainer({ topic }: { topic: Topic }) {
 
   useEffect(() => {
     let cancelled = false;
-    api<{ tasks: Task[]; locked?: boolean }>(`/api/grammar/tasks?topic=${topic}`)
+    api<{ tasks: Task[]; locked?: boolean; reason?: "nothing-due" | "no-words" }>(tasksUrl(topic))
       .then((r) => {
         if (cancelled) return;
         setTasks(r.tasks);
-        setLocked(!!r.locked);
+        setEmpty(r.locked ? "locked" : (r.reason ?? null));
         setIndex(0);
         setStep(0);
         setChainForms([]);
@@ -147,11 +174,7 @@ export function GrammarTrainer({ topic }: { topic: Topic }) {
   if (tasks.length === 0) {
     return (
       <div className="space-y-3">
-        <p>
-          {locked
-            ? `„${TOPIC_LABELS[topic]}“ ist für dich noch nicht freigeschaltet. Es kommt mit einer späteren Lektion.`
-            : `Für „${TOPIC_LABELS[topic]}“ gibt es in deinen freigegebenen Latein-Lektionen noch keine Wörter zum Üben. Sobald eine passende Lektion freigeschaltet ist, geht es los.`}
-        </p>
+        <p data-testid="grammar-empty">{emptyMessage(topic, empty)}</p>
         <Button asChild variant="secondary" className="h-11">
           <Link href="/grammatik">Anderes Thema</Link>
         </Button>
@@ -176,7 +199,7 @@ export function GrammarTrainer({ topic }: { topic: Topic }) {
               setReload((r) => r + 1);
             }}
           >
-            Nochmal {TOPIC_LABELS[topic]}
+            Nochmal {topicLabel(topic)}
           </Button>
           <Button asChild variant="secondary" className="h-11">
             <Link href="/grammatik">Anderes Thema</Link>
@@ -254,7 +277,7 @@ export function GrammarTrainer({ topic }: { topic: Topic }) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between text-sm text-muted-foreground">
-        <span>{TOPIC_LABELS[topic]}</span>
+        <span>{topicLabel(topic)}</span>
         <span>
           {index + 1} / {tasks.length} · ✓ {stats.correct} · ✗ {stats.wrong}
         </span>
@@ -374,6 +397,17 @@ export function GrammarTrainer({ topic }: { topic: Topic }) {
       </Card>
     </div>
   );
+}
+
+function emptyMessage(topic: TrainerTopic, reason: EmptyReason): string {
+  if (topic === DUE) {
+    return reason === "nothing-due"
+      ? "Gerade ist keine Grammatik fällig – gut gemacht! Übe ein Thema oder schau morgen wieder rein."
+      : "Für dich gibt es noch keine Grammatik zum Wiederholen. Sobald eine passende Lektion freigeschaltet ist, geht es los.";
+  }
+  return reason === "locked"
+    ? `„${TOPIC_LABELS[topic]}“ ist für dich noch nicht freigeschaltet. Es kommt mit einer späteren Lektion.`
+    : `Für „${TOPIC_LABELS[topic]}“ gibt es in deinen freigegebenen Latein-Lektionen noch keine Wörter zum Üben. Sobald eine passende Lektion freigeschaltet ist, geht es los.`;
 }
 
 function Feedback({ result, task }: { result: GradeOutcome; task: Task }) {

@@ -1,6 +1,9 @@
 import { createHash } from "crypto";
 import { normalize } from "@/lib/grading";
 import { plain, type Flag, type Paradigm } from "@/lib/latin/forms";
+import { parseHeadword } from "@/lib/latin/stems";
+
+export { parseHeadword, suggestStem } from "@/lib/latin/stems";
 
 /**
  * Klassifikation einer Latein-Vokabel (ALE-99) aus den gespeicherten Feldern. Ergebnis:
@@ -59,12 +62,6 @@ const unsure = (reason: string): Classification => ({ status: "unsure", reason }
 const excluded = (reason: string): Classification => ({ status: "excluded", reason });
 const ok = (paradigm: Paradigm, stem: string, flags: Flag[] = []): Classification => ({ status: "ok", paradigm, stem, flags });
 
-/** Kopfwort bis zum ersten Komma; dahinter steht ab Wortschatz 5 teils der Genitiv („arēna, -ae“). */
-export function parseHeadword(term: string): { lemma: string; genitive: string | null } {
-  const [head, ...rest] = term.split(",");
-  const genitive = rest.join(",").trim();
-  return { lemma: head.trim(), genitive: genitive || null };
-}
 
 /** NFC und klein, mit Längenzeichen (für die Regeln, die sie brauchen). */
 function lowerNfc(s: string): string {
@@ -212,3 +209,4 @@ export function fingerprint(v: LatinVocab): string {
   const data = JSON.stringify([CLASSIFIER_VERSION, v.term, v.genitive, v.stemForms, v.genus, v.wordType]);
   return createHash("sha256").update(data).digest("hex").slice(0, 32);
 }
+

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, within } from "@testing-library/react";
-import { GrammarTopics, GrammarTrainer, FormTable } from "@/components/grammar/grammar-trainer";
+import { DUE, GrammarTopics, GrammarTrainer, FormTable } from "@/components/grammar/grammar-trainer";
 import { ALL_FEATURES, generate, formTable, type Lexeme } from "@/lib/latin/forms";
 import { gradeBuild, gradeIdentify, type Task } from "@/lib/latin/tasks";
 
@@ -129,6 +129,36 @@ describe("GrammarTrainer", () => {
     expect(await screen.findByTestId("grammar-score")).toHaveTextContent("1 von 2 Antworten richtig");
   });
 
+  it("ALE-101: the due round loads from /api/grammar/due and answers like a topic round", async () => {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/api/grammar/due") return json({ tasks: [build] });
+      const body = JSON.parse(String(init?.body));
+      posted.push(body);
+      return json(gradeBuild(puella, body.key, body.answer, ALL_FEATURES));
+    });
+    render(<GrammarTrainer topic={DUE} />);
+    const input = await screen.findByLabelText(/Bilde/);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/grammar/due");
+    expect(screen.getByText("Fällige Grammatik")).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "puellis" } });
+    fireEvent.submit(input.closest("form")!);
+    expect(await screen.findByText("Richtig!")).toBeInTheDocument();
+    expect(posted[0]).toEqual({ vocabId: "v1", taskType: "build", skillKey: "subst.dat", key: "dat.pl", answer: "puellis" });
+    fireEvent.click(screen.getByRole("button", { name: "Weiter" }));
+    expect(await screen.findByRole("button", { name: "Nochmal Fällige Grammatik" })).toBeInTheDocument();
+  });
+
+  it("ALE-101: explains an empty due round (nothing due / no words)", async () => {
+    fetchMock.mockImplementation(async () => json({ tasks: [], reason: "nothing-due" }));
+    const { unmount } = render(<GrammarTrainer topic={DUE} />);
+    expect(await screen.findByTestId("grammar-empty")).toHaveTextContent("Gerade ist keine Grammatik fällig");
+    expect(screen.getByRole("link", { name: "Anderes Thema" })).toHaveAttribute("href", "/grammatik");
+    unmount();
+    fetchMock.mockImplementation(async () => json({ tasks: [], reason: "no-words" }));
+    render(<GrammarTrainer topic={DUE} />);
+    expect(await screen.findByTestId("grammar-empty")).toHaveTextContent("noch keine Grammatik zum Wiederholen");
+  });
+
   it("explains when there are no words for the topic", async () => {
     serve([]);
     render(<GrammarTrainer topic="esse-posse" />);
@@ -181,13 +211,16 @@ describe("GrammarTopics", () => {
     expect(screen.getByRole("link", { name: "Alles gemischt" })).toHaveAttribute("href", "/grammatik?topic=gemischt");
     expect(screen.getByRole("link", { name: "Nominativ/Akkusativ" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Verbformen" })).toBeInTheDocument();
+    // ALE-101: Wiederholen nach Lernstand und Nachschlagen
+    expect(screen.getByRole("link", { name: "Fällige Grammatik" })).toHaveAttribute("href", "/grammatik?topic=faellig");
+    expect(screen.getByRole("link", { name: "Nachschlagen: Formen und Regeln" })).toHaveAttribute("href", "/grammatik/nachschlagen");
   });
 
   it("ALE-100: only unlocked topics; quick start only if one of its topics is unlocked", async () => {
     topics(["nom-akk", "gemischt"]);
     const { unmount } = render(<GrammarTopics />);
     expect(await screen.findByRole("link", { name: "Nominativ/Akkusativ" })).toBeInTheDocument();
-    expect(screen.getAllByRole("link").map((l) => l.textContent)).toEqual(["Nominativ/Akkusativ", "Alles gemischt"]);
+    expect(screen.getAllByRole("link").map((l) => l.textContent)).toEqual(["Fällige Grammatik", "Nachschlagen: Formen und Regeln", "Nominativ/Akkusativ", "Alles gemischt"]);
     expect(screen.queryByText("Schnellstart")).not.toBeInTheDocument();
     unmount();
     topics([]);

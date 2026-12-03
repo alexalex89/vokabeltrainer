@@ -57,18 +57,18 @@ describe("proxy (ALE-90)", () => {
 
   it("allowlists only existing routes, and the learning pages need nothing else", () => {
     for (const p of LEARNING_API_PATHS) expect(routes).toContain(p);
-    expect([...LEARNING_API_PATHS].sort()).toEqual(["/api/design", "/api/grammar/answer", "/api/grammar/tasks", "/api/grammar/topics", "/api/health", "/api/me", "/api/overview", "/api/practice", "/api/practice/answer", "/api/stats", "/api/study"]);
+    expect([...LEARNING_API_PATHS].sort()).toEqual(["/api/design", "/api/grammar/answer", "/api/grammar/due", "/api/grammar/lookup", "/api/grammar/tasks", "/api/grammar/topics", "/api/health", "/api/me", "/api/overview", "/api/practice", "/api/practice/answer", "/api/stats", "/api/study"]);
     expect(adminRoutes.length).toBeGreaterThan(0);
   });
 
   it("covers every API call of the learning and statistics pages", () => {
     const calls = learnerApiCalls();
-    expect(calls).toEqual(["/api/design", "/api/grammar/answer", "/api/grammar/tasks", "/api/grammar/topics", "/api/me", "/api/overview", "/api/practice", "/api/practice/answer", "/api/stats", "/api/study"]);
+    expect(calls).toEqual(["/api/design", "/api/grammar/answer", "/api/grammar/due", "/api/grammar/lookup", "/api/grammar/tasks", "/api/grammar/topics", "/api/me", "/api/overview", "/api/practice", "/api/practice/answer", "/api/stats", "/api/study"]);
     for (const c of calls) expect(LEARNING_API_PATHS).toContain(c);
   });
 
   it("ALE-91: user management and lesson releases are admin routes; a Pangolin user alone is not enough", () => {
-    for (const r of ["/api/users", "/api/users/progress", "/api/users/x", "/api/users/x/progress", "/api/users/x/stats", "/api/users/x/legacy", "/api/lessons/x/releases/x", "/api/classes", "/api/classes/x", "/api/lessons/x/class-releases/x", "/api/lessons/x/grammar", "/api/lessons/x/skills", "/api/lessons/x/skills/x"]) {
+    for (const r of ["/api/users", "/api/users/progress", "/api/users/x", "/api/users/x/progress", "/api/users/x/stats", "/api/users/x/legacy", "/api/lessons/x/releases/x", "/api/classes", "/api/classes/x", "/api/lessons/x/class-releases/x", "/api/lessons/x/grammar", "/api/lessons/x/skills", "/api/lessons/x/skills/x", "/api/vocabs/x/lexeme"]) {
       expect(adminRoutes).toContain(r);
       expect(proxy(makeReq(r, { headers: { "Remote-User": "user-a", "Remote-Role": "Vokabeln" } })).status).toBe(403);
       expect(passed(proxy(makeReq(r, { headers: { "Remote-User": "user-a", "Remote-Role": "Admin" } })))).toBe(true);

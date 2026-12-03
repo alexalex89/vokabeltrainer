@@ -123,6 +123,8 @@ describe("Home: Einprägen and Abfragen (ALE-96)", () => {
     expect(within(card).getByRole("link", { name: "Dativ" })).toHaveAttribute("href", "/grammatik?topic=dativ");
     expect(within(card).getByRole("link", { name: "esse/posse" })).toHaveAttribute("href", "/grammatik?topic=esse-posse");
     expect(within(card).getByRole("link", { name: "Alle Themen" })).toHaveAttribute("href", "/grammatik");
+    // ALE-101: Wiederholen nach Lernstand pro Fertigkeit
+    expect(within(card).getByRole("link", { name: "Fällige Grammatik" })).toHaveAttribute("href", "/grammatik?topic=faellig");
     fireEvent.click(screen.getByRole("tab", { name: "Englisch" }));
     expect(await screen.findByText("Abfragen (Karteikasten)")).toBeInTheDocument();
     expect(screen.queryByTestId("grammar-card")).not.toBeInTheDocument();
@@ -132,12 +134,12 @@ describe("Home: Einprägen and Abfragen (ALE-96)", () => {
     respond(fetchMock, withLessons, ALL, ["nom-akk", "gemischt"]);
     const { unmount } = render(<Home />);
     const card = await screen.findByTestId("grammar-card");
-    expect(within(card).getAllByRole("link").map((l) => l.textContent)).toEqual(["Alle Themen"]);
+    expect(within(card).getAllByRole("link").map((l) => l.textContent)).toEqual(["Fällige Grammatik", "Alle Themen"]);
     unmount();
     respond(fetchMock, withLessons, ALL, ["dativ", "gemischt"]);
     const second = render(<Home />);
     const card2 = await screen.findByTestId("grammar-card");
-    expect(within(card2).getAllByRole("link").map((l) => l.textContent)).toEqual(["Dativ", "Alle Themen"]);
+    expect(within(card2).getAllByRole("link").map((l) => l.textContent)).toEqual(["Fällige Grammatik", "Dativ", "Alle Themen"]);
     second.unmount();
     respond(fetchMock, withLessons, ALL, []);
     render(<Home />);

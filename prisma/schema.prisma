@@ -103,6 +103,7 @@ model User {
   attempts    Attempt[]
   releases    LessonRelease[]
   grammarAttempts GrammarAttempt[]
+  grammarProgress GrammarProgress[]
 }
 
 /// Lernstand eines Benutzers je Vokabel. Fehlt die Zeile, gilt Fach 1, nie abgefragt (fällig).
@@ -199,4 +200,21 @@ model LessonSkill {
   createdAt DateTime @default(now())
 
   @@id([lessonId, skillKey])
+}
+
+/// Lernstand pro Benutzer, Fertigkeit und Modus (ALE-101), Leitner wie bei Vokabeln. skillKey ist eine stabile Code-Konstante
+/// (LEITNER_SKILL_KEYS in lib/latin/skills.ts), mode "erkennen" | "bilden". lastAskedAt = letzte Fach-Bewertung (höchstens
+/// ein Fachwechsel pro Berliner Tag), lastWrongAt = letzte falsche Antwort ("schwach"). Fehlt die Zeile: Fach 1, fällig.
+model GrammarProgress {
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skillKey     String
+  mode         String
+  box          Int       @default(1)
+  correctCount Int       @default(0)
+  wrongCount   Int       @default(0)
+  lastAskedAt  DateTime?
+  lastWrongAt  DateTime?
+
+  @@id([userId, skillKey, mode])
 }

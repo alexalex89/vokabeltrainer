@@ -1,10 +1,12 @@
 import { prisma } from "@/lib/prisma";
 import { visibleLessonWhere, type Learner } from "@/lib/learner";
-import { syncLexemes, toLexeme } from "@/lib/latin/lexemes";
-import { isNounKey, isVerbKey, isVerbParadigm, type FeatureKey, type Lexeme } from "@/lib/latin/forms";
-import { isFeatureKey, isTaskType, isTopicAvailable, isTopicSkill, skillFits, topicOfSkill, validKeys, type TaskEntry, type TaskType, type TopicSkill } from "@/lib/latin/tasks";
-import { SKILL_KEYS, featuresFor, unlockedFrom, type SkillKey, type Unlocked } from "@/lib/latin/skills";
+import { syncLexemes, toLexeme, type LexemeConfirmation } from "@/lib/latin/lexemes";
+import { FLAGS, NOUN_PARADIGMS, PARADIGM_LABELS, VERB_PARADIGMS, formTable, isNounKey, isVerbKey, isVerbParadigm, type FeatureKey, type Flag, type Lexeme, type Paradigm } from "@/lib/latin/forms";
+import { isFeatureKey, isTaskType, isTopicAvailable, isTopicSkill, knownKeys, skillFits, topicOfSkill, validKeys, type TaskEntry, type TaskType, type TopicSkill } from "@/lib/latin/tasks";
+import { LEITNER_SKILL_KEYS, SKILL_KEYS, featuresFor, leitnerSkillUnlocked, unlockedFrom, unlockedSkillsFor, type SkillKey, type Unlocked } from "@/lib/latin/skills";
+import { rulesFor, type RuleView } from "@/lib/latin/rules";
 import { splitMeanings } from "@/lib/vocab-input";
+import { progressKey, type ProgressRow } from "@/lib/latin/due";
 
 /** Datenzugriff und Eingabeprüfung für /api/grammar/* (ALE-99); die Route-Dateien exportieren nur Handler. */
 
@@ -38,6 +40,12 @@ export async function loadEntries(learner: Learner): Promise<TaskEntry[]> {
 export async function loadUnlocked(learner: Learner): Promise<Unlocked> {
   const lessons = await prisma.lesson.findMany({ where: latinLessons(learner), select: { skills: { select: { skillKey: true } } } });
   return unlockedFrom(lessons.map((l) => ({ skills: l.skills.map((s) => s.skillKey) })));
+}
+
+/** Lernstand pro Fertigkeit und Modus (ALE-101) als Map `progressKey(skill, mode)` → Zustand. */
+export async function loadGrammarProgress(userId: string): Promise<Map<string, ProgressRow>> {
+  const rows = await prisma.grammarProgress.findMany({ where: { userId } });
+  return new Map(rows.map((r) => [progressKey(r.skillKey, r.mode), r]));
 }
 
 export type LoadedLexeme = { found: false } | { found: true; lexeme: Lexeme | null };
@@ -105,9 +113,14 @@ export interface SkippedWord {
   term: string;
   status: "unsure" | "excluded";
   reason: string;
+  /** Felder für das Bestätigen (ALE-101): Paradigma-Auswahl nach Wortart, Stamm-Vorschlag und Vorschau im Browser. */
+  wordType: string;
+  genus: string | null;
+  genitive: string | null;
+  stemForms: string | null;
 }
 
-/** Admin-Liste einer Latein-Lektion (nur lesen): übersprungene Wörter mit Grund; sonstige Wörter nur als Anzahl. */
+/** Admin-Liste einer Latein-Lektion: übersprungene Wörter mit Grund (unsichere lassen sich bestätigen, ALE-101); sonstige Wörter nur als Anzahl. */
 export async function lessonGrammarReport(lessonId: string) {
   const vocabs = await prisma.vocab.findMany({ where: { lessonId }, select: VOCAB_SELECT, orderBy: [{ position: "asc" }, { createdAt: "asc" }] });
   const states = await syncLexemes(vocabs);
@@ -118,7 +131,10 @@ export async function lessonGrammarReport(lessonId: string) {
     const s = states.get(v.id);
     if (s?.status === "ok") usable++;
     else if (v.wordType !== "verb" && v.wordType !== "noun") other++;
-    else skipped.push({ id: v.id, term: v.term, status: s?.status === "excluded" ? "excluded" : "unsure", reason: s?.reason ?? "" });
+    else {
+      const status = s?.status === "excluded" ? "excluded" : "unsure";
+      skipped.push({ id: v.id, term: v.term, status, reason: s?.reason ?? "", wordType: v.wordType, genus: v.genus, genitive: v.genitive, stemForms: v.stemForms });
+    }
   }
   return { usable, other, skipped };
 }
@@ -144,4 +160,58 @@ export async function setLessonSkill(lessonId: string, skillKey: SkillKey, on: b
   if (on) await prisma.lessonSkill.upsert({ where: { lessonId_skillKey: { lessonId, skillKey } }, create: { lessonId, skillKey }, update: {} });
   else await prisma.lessonSkill.deleteMany({ where: { lessonId, skillKey } });
   return lessonSkills(lessonId);
+}
+
+const PARADIGMS: readonly string[] = [...VERB_PARADIGMS, ...NOUN_PARADIGMS];
+
+/** Body von PUT /api/vocabs/[id]/lexeme (ALE-101): `{ paradigm, stem?, flags? }`. Ob es zum Wort passt, prüft `confirmLexeme`. */
+export function parseLexemeConfirmation(body: unknown): { ok: true; value: LexemeConfirmation } | { ok: false; error: string } {
+  if (typeof body !== "object" || body === null) return { ok: false, error: "body must be an object" };
+  const b = body as Record<string, unknown>;
+  if (typeof b.paradigm !== "string" || !PARADIGMS.includes(b.paradigm)) return { ok: false, error: `paradigm must be one of: ${PARADIGMS.join(", ")}` };
+  if (b.stem !== undefined && (typeof b.stem !== "string" || b.stem.length > MAX_INPUT_LENGTH)) {
+    return { ok: false, error: `stem must be a string (max ${MAX_INPUT_LENGTH})` };
+  }
+  const flags = b.flags ?? [];
+  if (!Array.isArray(flags) || !flags.every((f) => (FLAGS as readonly unknown[]).includes(f)) || new Set(flags).size !== flags.length) {
+    return { ok: false, error: `flags must be a list of distinct values from: ${FLAGS.join(", ")}` };
+  }
+  return { ok: true, value: { paradigm: b.paradigm as Paradigm, stem: b.stem as string | undefined, flags: flags as Flag[] } };
+}
+
+export interface LookupWord {
+  vocabId: string;
+  term: string;
+  meanings: string[];
+  /** Bezeichnung des Paradigmas, z. B. „a-Deklination“. */
+  paradigm: string;
+}
+
+/**
+ * Nachschlagen (ALE-101), Übersicht: Wörter der sichtbaren Latein-Lektionen, die geübt werden und mindestens eine freie
+ * Form haben, dazu die Regeltexte aller freigeschalteten Fertigkeiten.
+ */
+export function lookupOverview(entries: readonly TaskEntry[], unlocked: Unlocked): { words: LookupWord[]; rules: RuleView[] } {
+  const words = entries
+    .filter((e) => knownKeys(e.lexeme, unlocked).length > 0)
+    .map((e) => ({ vocabId: e.word.vocabId, term: e.word.term, meanings: e.word.meanings, paradigm: PARADIGM_LABELS[e.lexeme.paradigm] }));
+  const skills = LEITNER_SKILL_KEYS.filter((k) => leitnerSkillUnlocked(k, unlocked));
+  return { words, rules: rulesFor(skills, unlocked) };
+}
+
+/**
+ * Nachschlagen, ein Wort: Formentabelle nur mit freigeschalteten Merkmalen und die Regeln der Fertigkeiten, die das Wort
+ * trifft. null, wenn das Wort nicht in der Übersicht steht (nicht sichtbar, nicht übbar oder Wortart gesperrt).
+ */
+export function lookupWord(entries: readonly TaskEntry[], unlocked: Unlocked, vocabId: string) {
+  const entry = entries.find((e) => e.word.vocabId === vocabId);
+  if (!entry) return null;
+  const keys = knownKeys(entry.lexeme, unlocked);
+  if (!keys.length) return null;
+  const { lexeme, word } = entry;
+  return {
+    word: { ...word, paradigm: PARADIGM_LABELS[lexeme.paradigm] },
+    table: formTable(lexeme, featuresFor(lexeme, unlocked)),
+    rules: rulesFor(unlockedSkillsFor(lexeme, keys, unlocked), unlocked),
+  };
 }
