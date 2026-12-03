@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ReviewTable } from "@/components/admin/review-table";
+import { GrammarSkipList } from "@/components/admin/grammar-skip-list";
 import { VocabFields, emptyEditable, toEditable, toPayload, type EditableVocab } from "@/components/admin/vocab-fields";
 import { api, jsonInit } from "@/lib/client";
 import { downscaleImage } from "@/lib/image-resize";
@@ -219,6 +220,8 @@ export function LessonAdmin({ lessonId }: { lessonId: string }) {
           </ul>
         </CardContent>
       </Card>
+
+      {language === "latein" && <GrammarSkipList lessonId={lessonId} version={vocabs} />}
     </div>
   );
 }

@@ -244,4 +244,57 @@ describe("database integration", () => {
     expect(await prisma.attempt.count()).toBe(0);
     expect(await prisma.user.count({ where: { remoteUser: { not: null } } })).toBeGreaterThan(0);
   });
+
+  it("ALE-99: form trainer – only released Latin words, stateless grading, streak, reset and legacy check", async () => {
+    const tb = await prisma.textbook.create({ data: { name: "Grammatikbuch", language: "latein" } });
+    const open = await prisma.lesson.create({ data: { textbookId: tb.id, name: "Frei", releasedToAll: true } });
+    const locked = await prisma.lesson.create({ data: { textbookId: tb.id, name: "Gesperrt" } });
+    const puella = await prisma.vocab.create({ data: { lessonId: open.id, term: "puella", meanings: ["Mädchen"], wordType: "noun", genus: "f" } });
+    const victor = await prisma.vocab.create({ data: { lessonId: open.id, term: "victor", meanings: ["Sieger"], wordType: "noun", genus: "m" } });
+    const hidden = await prisma.vocab.create({ data: { lessonId: locked.id, term: "hortus", meanings: ["Garten"], wordType: "noun", genus: "m" } });
+
+    const { GET: tasks } = await import("@/app/api/grammar/tasks/route");
+    const { POST: answer } = await import("@/app/api/grammar/answer/route");
+    const got = await (await tasks(makeReq("/api/grammar/tasks?topic=dativ", as("user-g1")))).json();
+    expect(got.tasks.length).toBe(10);
+    expect(new Set(got.tasks.map((t: { vocabId: string }) => t.vocabId))).toEqual(new Set([puella.id]));
+    expect(await prisma.latinLexeme.findUnique({ where: { vocabId: victor.id } })).toMatchObject({ status: "unsure", reason: "Genitiv fehlt" });
+
+    // Genitiv nachtragen: neu klassifiziert, danach übbar
+    await prisma.vocab.update({ where: { id: victor.id }, data: { genitive: "victōris" } });
+    const post = (body: object, user = "user-g1") => answer(jsonReq("/api/grammar/answer", "POST", body, as(user)));
+    const res = await post({ vocabId: victor.id, taskType: "build", skillKey: "subst.dat", key: "dat.pl", answer: "victoribus" });
+    expect(await res.json()).toMatchObject({ correct: true });
+    expect(await prisma.latinLexeme.findUnique({ where: { vocabId: victor.id } })).toMatchObject({ status: "ok", paradigm: "decl-kons", stem: "victor" });
+    expect((await post({ vocabId: hidden.id, taskType: "build", skillKey: "subst.dat", key: "dat.pl", answer: "hortis" })).status).toBe(404);
+
+    const user = await prisma.user.findUniqueOrThrow({ where: { remoteUser: "user-g1" } });
+    expect(await prisma.grammarAttempt.findMany({ where: { userId: user.id }, select: { skillKey: true, taskType: true, vocabId: true, features: true, correct: true } })).toEqual([
+      { skillKey: "subst.dat", taskType: "build", vocabId: victor.id, features: { key: "dat.pl", answer: "victoribus" }, correct: true },
+    ]);
+
+    // Lernserie zählt die Grammatik-Antwort
+    const { GET: overview } = await import("@/app/api/overview/route");
+    expect((await (await overview(makeReq("/api/overview?language=englisch", as("user-g1")))).json()).streak).toMatchObject({ current: 1, practicedToday: true });
+
+    // Platzhalter nicht an jemanden mit Grammatik-Antworten zuordnen
+    await prisma.user.create({ data: { id: "legacy", remoteUser: null, displayName: "Bisheriger Lernstand" } });
+    const { POST: assign } = await import("@/app/api/users/[id]/legacy/route");
+    expect((await assign(makeReq("/x", { method: "POST" }), params({ id: user.id }))).status).toBe(409);
+    await prisma.user.delete({ where: { id: "legacy" } });
+
+    // Zurücksetzen löscht die Grammatik-Antworten; Vokabel löschen setzt vocabId auf null bzw. löscht die Klassifikation
+    await post({ vocabId: puella.id, taskType: "identify", skillKey: "subst.dat", key: "dat.sg", answer: ["dat.sg", "nom.pl"] });
+    await prisma.vocab.delete({ where: { id: puella.id } });
+    expect(await prisma.latinLexeme.findUnique({ where: { vocabId: puella.id } })).toBeNull();
+    expect(await prisma.grammarAttempt.count({ where: { userId: user.id, vocabId: null } })).toBe(1);
+    const { DELETE: resetUser } = await import("@/app/api/users/[id]/progress/route");
+    expect((await resetUser(makeReq("/x"), params({ id: user.id }))).status).toBe(204);
+    expect(await prisma.grammarAttempt.count({ where: { userId: user.id } })).toBe(0);
+
+    await post({ vocabId: victor.id, taskType: "build", skillKey: "subst.dat", key: "dat.pl", answer: "x" });
+    const { DELETE: resetAll } = await import("@/app/api/users/progress/route");
+    expect((await resetAll()).status).toBe(204);
+    expect(await prisma.grammarAttempt.count()).toBe(0);
+  });
 });

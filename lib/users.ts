@@ -24,7 +24,7 @@ export interface UserSummary {
 }
 
 export async function listUsers(now = new Date()): Promise<UserSummary[]> {
-  const [users, lessons, vocabs, progress, last] = await Promise.all([
+  const [users, lessons, vocabs, progress, last, lastGrammar] = await Promise.all([
     prisma.user.findMany({
       orderBy: [{ displayName: "asc" }],
       include: { releases: { select: { lessonId: true, granted: true } }, schoolClass: { select: { name: true, languages: true } } },
@@ -33,6 +33,7 @@ export async function listUsers(now = new Date()): Promise<UserSummary[]> {
     prisma.vocab.findMany({ select: { id: true, lessonId: true } }),
     prisma.progress.findMany({ select: { userId: true, vocabId: true, box: true, lastAskedAt: true } }),
     prisma.attempt.groupBy({ by: ["userId"], _max: { createdAt: true } }),
+    prisma.grammarAttempt.groupBy({ by: ["userId"], _max: { createdAt: true } }),
   ]);
 
   const progressByUser = new Map<string, Map<string, { box: number; lastAskedAt: Date | null }>>();
@@ -41,7 +42,13 @@ export async function listUsers(now = new Date()): Promise<UserSummary[]> {
     map.set(p.vocabId, p);
     progressByUser.set(p.userId, map);
   }
-  const lastByUser = new Map(last.map((l) => [l.userId, l._max.createdAt]));
+  // Zuletzt geübt: Vokabeln oder Formentrainer (ALE-99)
+  const lastByUser = new Map<string, Date | null>(last.map((l) => [l.userId, l._max.createdAt]));
+  for (const g of lastGrammar) {
+    const prev = lastByUser.get(g.userId);
+    const at = g._max.createdAt;
+    if (at && (!prev || at > prev)) lastByUser.set(g.userId, at);
+  }
 
   const summaries = users.map((u) => {
     const legacy = u.remoteUser === null;
@@ -79,7 +86,7 @@ function lessonFacts(l: { releasedToAll: boolean; textbook: { language: string }
   return { language: l.textbook.language, releasedToAll: l.releasedToAll, classIds: l.classReleases.map((c) => c.classId) };
 }
 
-/** Löscht den Lernstand eines Benutzers (Fächer, Zähler, Antworten). Freigaben bleiben. Der Platzhalter verschwindet ganz. */
+/** Löscht den Lernstand eines Benutzers (Fächer, Zähler, Antworten inkl. Formentrainer). Freigaben bleiben. Der Platzhalter verschwindet ganz. */
 export async function resetUser(id: string): Promise<boolean> {
   const user = await prisma.user.findUnique({ where: { id }, select: { remoteUser: true } });
   if (!user) return false;
@@ -87,7 +94,11 @@ export async function resetUser(id: string): Promise<boolean> {
     await prisma.user.delete({ where: { id } }); // Cascade: Progress, Antworten
     return true;
   }
-  await prisma.$transaction([prisma.progress.deleteMany({ where: { userId: id } }), prisma.attempt.deleteMany({ where: { userId: id } })]);
+  await prisma.$transaction([
+    prisma.progress.deleteMany({ where: { userId: id } }),
+    prisma.attempt.deleteMany({ where: { userId: id } }),
+    prisma.grammarAttempt.deleteMany({ where: { userId: id } }),
+  ]);
   return true;
 }
 
@@ -96,6 +107,7 @@ export async function resetAll(): Promise<void> {
   await prisma.$transaction([
     prisma.progress.deleteMany({}),
     prisma.attempt.deleteMany({}),
+    prisma.grammarAttempt.deleteMany({}),
     prisma.user.deleteMany({ where: { remoteUser: null } }),
   ]);
 }
@@ -112,8 +124,12 @@ export async function assignLegacy(targetId: string): Promise<AssignResult> {
     if (!legacy) return "no-legacy";
     if (!target) return "no-user";
     if (target.remoteUser === null) return "is-legacy";
-    const [progress, attempts] = await Promise.all([tx.progress.count({ where: { userId: targetId } }), tx.attempt.count({ where: { userId: targetId } })]);
-    if (progress > 0 || attempts > 0) return "has-progress";
+    const [progress, attempts, grammar] = await Promise.all([
+      tx.progress.count({ where: { userId: targetId } }),
+      tx.attempt.count({ where: { userId: targetId } }),
+      tx.grammarAttempt.count({ where: { userId: targetId } }),
+    ]);
+    if (progress > 0 || attempts > 0 || grammar > 0) return "has-progress";
     await tx.progress.updateMany({ where: { userId: LEGACY_USER_ID }, data: { userId: targetId } });
     await tx.attempt.updateMany({ where: { userId: LEGACY_USER_ID }, data: { userId: targetId } });
     await tx.user.delete({ where: { id: LEGACY_USER_ID } });

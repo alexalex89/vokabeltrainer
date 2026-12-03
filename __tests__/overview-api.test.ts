@@ -4,6 +4,7 @@ import { as, makeReq } from "./helpers";
 const mockPrisma = vi.hoisted(() => ({
   vocab: { findMany: vi.fn() },
   attempt: { findMany: vi.fn() },
+  grammarAttempt: { findMany: vi.fn() },
   lesson: { findMany: vi.fn() },
   user: { upsert: vi.fn(), findUnique: vi.fn() },
 }));
@@ -18,6 +19,7 @@ describe("GET /api/overview", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-29T11:00:00Z"));
     mockPrisma.user.upsert.mockResolvedValue({ id: "u1", classId: null, schoolClass: null });
+    mockPrisma.grammarAttempt.findMany.mockResolvedValue([]);
   });
   afterEach(() => vi.useRealTimers());
 
@@ -65,5 +67,28 @@ describe("GET /api/overview", () => {
     expect(mockPrisma.attempt.findMany.mock.calls[0][0].where).toMatchObject({ userId: "u1", vocab: { lesson: visible } });
     expect(mockPrisma.vocab.findMany.mock.calls[0][0].where).toEqual({ lesson: visible });
     expect(mockPrisma.lesson.findMany.mock.calls[0][0].where).toEqual(visible);
+  });
+
+  it("ALE-99: the streak also counts form-trainer answers, by Berlin calendar day", async () => {
+    mockPrisma.vocab.findMany.mockResolvedValue([]);
+    mockPrisma.lesson.findMany.mockResolvedValue([]);
+    // Vokabeln zuletzt am 27.11. (Berlin); Formentrainer am 28.11. um 23:30 Berlin und am 29.11. um 00:30 Berlin
+    mockPrisma.attempt.findMany.mockImplementation((args: { where: { vocab?: unknown } }) =>
+      Promise.resolve(args.where.vocab ? [] : [{ createdAt: new Date("2026-11-27T10:00:00Z") }]),
+    );
+    mockPrisma.grammarAttempt.findMany.mockResolvedValue([{ createdAt: new Date("2026-11-28T22:30:00Z") }, { createdAt: new Date("2026-11-28T23:30:00Z") }]);
+
+    const body = await (await GET(makeReq("/api/overview?language=latein", as("user-a")))).json();
+    expect(body.streak).toEqual({ current: 3, longest: 3, practicedToday: true });
+    expect(mockPrisma.grammarAttempt.findMany).toHaveBeenCalledWith({ where: { userId: "u1" }, select: { createdAt: true } });
+  });
+
+  it("ALE-99: form-trainer answers alone keep the streak alive", async () => {
+    mockPrisma.vocab.findMany.mockResolvedValue([]);
+    mockPrisma.lesson.findMany.mockResolvedValue([]);
+    mockPrisma.attempt.findMany.mockResolvedValue([]);
+    mockPrisma.grammarAttempt.findMany.mockResolvedValue([{ createdAt: new Date("2026-11-28T10:00:00Z") }]);
+    const body = await (await GET(makeReq("/api/overview?language=englisch", as("user-a")))).json();
+    expect(body.streak).toEqual({ current: 1, longest: 1, practicedToday: false });
   });
 });

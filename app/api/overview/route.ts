@@ -3,6 +3,7 @@ import { badRequest, serverError } from "@/lib/api";
 import { progressState, resolveLearner, visibleLessonWhere } from "@/lib/learner";
 import { ERROR_WINDOW_DAYS, isDue, rankErrors } from "@/lib/leitner";
 import { computeStreak } from "@/lib/stats";
+import { practiceDates } from "@/lib/user-stats";
 import { LEITNER_BOXES, LANGUAGES, isLanguage } from "@/lib/types";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -34,8 +35,8 @@ export async function GET(req: NextRequest) {
         orderBy: [{ textbook: { name: "asc" } }, { position: "asc" }, { createdAt: "asc" }],
         include: { textbook: { select: { name: true } }, _count: { select: { vocabs: true } } },
       }),
-      // Lernserie: sprachübergreifend, alle eigenen Antworten (auch aus inzwischen gesperrten Lektionen)
-      prisma.attempt.findMany({ where: { userId }, select: { createdAt: true } }),
+      // Lernserie: sprachübergreifend, alle eigenen Antworten inkl. Formentrainer (auch aus inzwischen gesperrten Lektionen)
+      practiceDates(userId),
     ]);
 
     const states = vocabs.map((v) => progressState(v.progress));
@@ -48,7 +49,7 @@ export async function GET(req: NextRequest) {
       due: states.filter((v) => isDue(v, now)).length,
       errors: rankErrors(attempts, now, Infinity).length,
       lessons: lessons.map((l) => ({ id: l.id, name: l.name, textbookName: l.textbook.name, count: l._count.vocabs })),
-      streak: computeStreak(allDates.map((a) => a.createdAt), now),
+      streak: computeStreak(allDates, now),
     });
   } catch (error) {
     return serverError(error);

@@ -10,6 +10,7 @@ const mockPrisma = vi.hoisted(() => ({
   vocab: { findMany: vi.fn() },
   progress: { findMany: vi.fn(), deleteMany: vi.fn() },
   attempt: { groupBy: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn() },
+  grammarAttempt: { groupBy: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn() },
   lessonRelease: { upsert: vi.fn(), deleteMany: vi.fn() },
   $transaction: vi.fn(),
 }));
@@ -25,6 +26,8 @@ import { PUT as RELEASE, DELETE as REVOKE } from "@/app/api/lessons/[id]/release
 beforeEach(() => {
   vi.clearAllMocks();
   mockPrisma.$transaction.mockImplementation((arg: unknown) => (typeof arg === "function" ? arg(mockPrisma) : Promise.resolve(arg)));
+  mockPrisma.grammarAttempt.groupBy.mockResolvedValue([]);
+  mockPrisma.grammarAttempt.findMany.mockResolvedValue([]);
 });
 
 describe("GET /api/users", () => {
@@ -64,6 +67,25 @@ describe("GET /api/users", () => {
     expect(body[2]).toMatchObject({ vocabs: 1, due: 1, lastPracticedAt: null, hasProgress: false });
     expect(body[0]).toMatchObject({ legacy: true, vocabs: 3 });
     vi.useRealTimers();
+  });
+
+  it("ALE-99: last practice and hasProgress include form-trainer answers", async () => {
+    const none = { classId: null, schoolClass: null };
+    mockPrisma.user.findMany.mockResolvedValue([
+      { id: "u1", remoteUser: "user-a", displayName: "A", isAdmin: false, releases: [], ...none },
+      { id: "u2", remoteUser: "user-b", displayName: "B", isAdmin: false, releases: [], ...none },
+    ]);
+    mockPrisma.lesson.findMany.mockResolvedValue([]);
+    mockPrisma.vocab.findMany.mockResolvedValue([]);
+    mockPrisma.progress.findMany.mockResolvedValue([]);
+    mockPrisma.attempt.groupBy.mockResolvedValue([{ userId: "u1", _max: { createdAt: new Date("2026-11-27T10:00:00Z") } }]);
+    mockPrisma.grammarAttempt.groupBy.mockResolvedValue([
+      { userId: "u1", _max: { createdAt: new Date("2026-11-28T10:00:00Z") } },
+      { userId: "u2", _max: { createdAt: new Date("2026-11-26T10:00:00Z") } },
+    ]);
+    const body = await (await LIST()).json();
+    expect(body[0]).toMatchObject({ id: "u1", lastPracticedAt: "2026-11-28T10:00:00.000Z", hasProgress: true });
+    expect(body[1]).toMatchObject({ id: "u2", lastPracticedAt: "2026-11-26T10:00:00.000Z", hasProgress: true });
   });
 
   it("counts the lessons of the class and its subjects, with overrides (ALE-97)", async () => {
@@ -178,9 +200,13 @@ describe("DELETE /api/users/[id]/progress", () => {
     mockPrisma.user.findUnique.mockResolvedValue({ remoteUser: "user-a" });
     mockPrisma.progress.deleteMany.mockReturnValue("p");
     mockPrisma.attempt.deleteMany.mockReturnValue("a");
+    mockPrisma.grammarAttempt.deleteMany.mockReturnValue("g");
     expect((await RESET(makeReq("/x"), params({ id: "u1" }))).status).toBe(204);
     expect(mockPrisma.progress.deleteMany).toHaveBeenCalledWith({ where: { userId: "u1" } });
     expect(mockPrisma.attempt.deleteMany).toHaveBeenCalledWith({ where: { userId: "u1" } });
+    // ALE-99: Formentrainer-Antworten gehören zum Lernstand
+    expect(mockPrisma.grammarAttempt.deleteMany).toHaveBeenCalledWith({ where: { userId: "u1" } });
+    expect(mockPrisma.$transaction).toHaveBeenCalledWith(["p", "a", "g"]);
     expect(mockPrisma.lessonRelease.deleteMany).not.toHaveBeenCalled();
     expect(mockPrisma.user.delete).not.toHaveBeenCalled();
   });

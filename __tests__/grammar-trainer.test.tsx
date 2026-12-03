@@ -1,0 +1,155 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, fireEvent, within } from "@testing-library/react";
+import { GrammarTopics, GrammarTrainer, FormTable } from "@/components/grammar/grammar-trainer";
+import { generate, formTable, type Lexeme } from "@/lib/latin/forms";
+import { gradeBuild, gradeIdentify, type Task } from "@/lib/latin/tasks";
+
+/** ALE-99: Formentrainer-Oberfläche; die Bewertung kommt aus der echten Logik, nur fetch ist gemockt. */
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+const puella: Lexeme = { vocabId: "v1", paradigm: "decl-a", stem: "puell", lemma: "puella", flags: [] };
+const word = { vocabId: "v1", term: "puella", meanings: ["Mädchen"] };
+const identify: Task = { id: "1", type: "identify", vocabId: "v1", skillKey: "subst.dat", word, form: "puellae", key: "dat.sg", chips: ["nom.sg", "akk.sg", "dat.sg", "nom.pl", "akk.pl", "dat.pl"] };
+const build: Task = { id: "2", type: "build", vocabId: "v1", skillKey: "subst.dat", word, key: "dat.pl", label: "Dat. Pl." };
+const chain: Task = {
+  id: "3",
+  type: "chain",
+  vocabId: "v1",
+  skillKey: "subst.dat",
+  word,
+  start: "puella",
+  startKey: "nom.sg",
+  steps: [
+    { key: "nom.pl", change: "Pl." },
+    { key: "dat.pl", change: "Dat." },
+  ],
+};
+
+describe("GrammarTrainer", () => {
+  const fetchMock = vi.fn();
+  const posted: Record<string, unknown>[] = [];
+  function serve(tasks: Task[]) {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/grammar/tasks")) return json({ tasks });
+      const body = JSON.parse(String(init?.body));
+      posted.push(body);
+      return json(Array.isArray(body.answer) ? gradeIdentify(puella, body.key, body.answer) : gradeBuild(puella, body.key, body.answer));
+    });
+  }
+  beforeEach(() => {
+    fetchMock.mockReset();
+    posted.length = 0;
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("identify: all readings must be tapped; a partial answer shows the solution and the table", async () => {
+    serve([identify, identify]);
+    render(<GrammarTrainer topic="dativ" />);
+    expect(await screen.findByTestId("grammar-prompt")).toHaveTextContent("puellae");
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/grammar/tasks?topic=dativ");
+
+    fireEvent.click(screen.getByRole("button", { name: "Prüfen" }));
+    expect(await screen.findByText("Tippe mindestens eine Bestimmung an.")).toBeInTheDocument();
+    expect(posted).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Dat. Sg." }));
+    expect(screen.getByRole("button", { name: "Dat. Sg." })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Prüfen" }));
+    expect(await screen.findByText("Leider falsch.")).toBeInTheDocument();
+    expect(screen.getByText("„puellae“ ist Dat. Sg. oder Nom. Pl.")).toBeInTheDocument();
+    expect(screen.getByTestId("form-table")).toHaveTextContent("puellis");
+    expect(posted[0]).toEqual({ vocabId: "v1", taskType: "identify", skillKey: "subst.dat", key: "dat.sg", answer: ["dat.sg"] });
+
+    fireEvent.click(screen.getByRole("button", { name: "Weiter" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Dat. Sg." }));
+    fireEvent.click(screen.getByRole("button", { name: "Nom. Pl." }));
+    fireEvent.click(screen.getByRole("button", { name: "Prüfen" }));
+    expect(await screen.findByText("Richtig!")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Weiter" }));
+    expect(await screen.findByTestId("grammar-score")).toHaveTextContent("1 von 2 richtig");
+  });
+
+  it("build: input without macrons, Enter submits and continues", async () => {
+    serve([build]);
+    render(<GrammarTrainer topic="dativ" />);
+    const input = await screen.findByPlaceholderText("ohne Längenzeichen");
+    expect(screen.getByTestId("grammar-prompt")).toHaveTextContent("Bilde Dat. Pl.");
+    fireEvent.change(input, { target: { value: "puellis" } });
+    fireEvent.submit(input.closest("form")!);
+    expect(await screen.findByText("Richtig!")).toBeInTheDocument();
+    expect(posted[0]).toMatchObject({ taskType: "build", key: "dat.pl", answer: "puellis" });
+    fireEvent.submit(input.closest("form")!);
+    expect(await screen.findByTestId("grammar-score")).toHaveTextContent("1 von 1 richtig");
+  });
+
+  it("chain: each step is graded on its own and continues from the correct form after a mistake", async () => {
+    serve([chain]);
+    render(<GrammarTrainer topic="dativ" />);
+    expect(await screen.findByTestId("grammar-prompt")).toHaveTextContent("puella → Pl.");
+    const input = screen.getByPlaceholderText("ohne Längenzeichen");
+    fireEvent.change(input, { target: { value: "puellas" } });
+    fireEvent.click(screen.getByRole("button", { name: "Prüfen" }));
+    expect(await screen.findByText("Leider falsch.")).toBeInTheDocument();
+    expect(screen.getByText("Richtig: puellae")).toBeInTheDocument();
+    expect(screen.getByText(/„puellas“ ist Akk\. Pl\. – gefragt war Nom\. Pl\./)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Weiter" }));
+    expect(await screen.findByTestId("grammar-prompt")).toHaveTextContent("Schritt 2 von 2");
+    expect(screen.getByTestId("grammar-prompt")).toHaveTextContent("puellae → Dat.");
+    fireEvent.change(screen.getByPlaceholderText("ohne Längenzeichen"), { target: { value: "puellīs" } });
+    fireEvent.click(screen.getByRole("button", { name: "Prüfen" }));
+    expect(await screen.findByText("Richtig!")).toBeInTheDocument();
+    expect(posted.map((p) => [p.taskType, p.key])).toEqual([
+      ["chain", "nom.pl"],
+      ["chain", "dat.pl"],
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Weiter" }));
+    expect(await screen.findByTestId("grammar-score")).toHaveTextContent("1 von 2 richtig");
+  });
+
+  it("explains when there are no words for the topic", async () => {
+    serve([]);
+    render(<GrammarTrainer topic="esse-posse" />);
+    expect(await screen.findByText(/noch keine Wörter zum Üben/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Anderes Thema" })).toHaveAttribute("href", "/grammatik");
+  });
+
+  it("offers to skip a task the server no longer accepts", async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      url.startsWith("/api/grammar/tasks") ? json({ tasks: [build] }) : json({ error: "Conflict", details: "Dieses Wort wird gerade nicht geübt." }, 409),
+    );
+    render(<GrammarTrainer topic="dativ" />);
+    fireEvent.change(await screen.findByPlaceholderText("ohne Längenzeichen"), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: "Prüfen" }));
+    expect(await screen.findByText("Dieses Wort wird gerade nicht geübt.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Aufgabe überspringen" }));
+    expect(await screen.findByTestId("grammar-score")).toHaveTextContent("0 von 0 richtig");
+  });
+});
+
+describe("GrammarTopics", () => {
+  it("shows the quick start first and all topics", () => {
+    render(<GrammarTopics />);
+    const quick = screen.getByText("Schnellstart").closest("[data-slot=card]") as HTMLElement;
+    expect(within(quick).getAllByRole("link").map((l) => l.getAttribute("href"))).toEqual(["/grammatik?topic=dativ", "/grammatik?topic=esse-posse"]);
+    expect(screen.getByRole("link", { name: "Alles gemischt" })).toHaveAttribute("href", "/grammatik?topic=gemischt");
+    expect(screen.getByRole("link", { name: "Nominativ/Akkusativ" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Verbformen" })).toBeInTheDocument();
+  });
+});
+
+describe("FormTable", () => {
+  it("shows Sg./Pl. columns, Pluralwörter only Pl.", () => {
+    const { unmount } = render(<FormTable rows={formTable(puella)} />);
+    expect(screen.getByRole("columnheader", { name: "Sg." })).toBeInTheDocument();
+    unmount();
+    const plural: Lexeme = { vocabId: "v2", paradigm: "decl-a", stem: "diviti", lemma: "divitiae", flags: ["pluralOnly"] };
+    render(<FormTable rows={formTable(plural)} />);
+    expect(screen.queryByRole("columnheader", { name: "Sg." })).not.toBeInTheDocument();
+    expect(screen.getByTestId("form-table")).toHaveTextContent("divitiis");
+    expect(generate(plural)).toHaveLength(3);
+  });
+});

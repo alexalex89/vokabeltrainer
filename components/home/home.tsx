@@ -13,6 +13,8 @@ import type { Streak } from "@/lib/stats";
 import { LANGUAGE_LABELS, type Language } from "@/lib/types";
 import { NO_SUBJECTS_MESSAGE, useLearnerLanguages } from "@/components/learner-languages";
 import { cn } from "@/lib/utils";
+import { QUICK_TOPICS, topicHref } from "@/components/grammar/grammar-trainer";
+import { TOPIC_LABELS } from "@/lib/latin/tasks";
 
 interface Overview {
   total: number;
@@ -141,6 +143,28 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
               </div>
             </CardContent>
           </Card>
+
+          {/* ALE-99: Latein-Formentrainer mit Schnellstart */}
+          {language === "latein" && (
+            <Card data-testid="grammar-card">
+              <CardHeader>
+                <CardTitle>Grammatik: Formen üben</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <p className="text-sm text-muted-foreground">Formen bestimmen, bilden und umformen – mit den Wörtern deiner Lektionen.</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {QUICK_TOPICS.map((t) => (
+                    <Button key={t} asChild className="h-11 md:h-9">
+                      <Link href={topicHref(t)}>{TOPIC_LABELS[t]}</Link>
+                    </Button>
+                  ))}
+                </div>
+                <Button asChild variant="secondary" className="h-11 w-full md:h-9">
+                  <Link href="/grammatik">Alle Themen</Link>
+                </Button>
+              </CardContent>
+            </Card>
+          )}
 
           {/* ALE-96: erst ansehen und einprägen, dann abfragen */}
           <Card>

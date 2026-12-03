@@ -9,7 +9,7 @@ const linkClass = "inline-flex min-h-11 shrink-0 items-center text-muted-foregro
 export function NavLinks({ canManage = false }: { canManage?: boolean }) {
   const pathname = usePathname() ?? "";
   const current = (active: boolean) => (active ? ("page" as const) : undefined);
-  const learning = pathname === "/" || pathname.startsWith("/lernen") || pathname.startsWith("/einpraegen");
+  const learning = pathname === "/" || pathname.startsWith("/lernen") || pathname.startsWith("/einpraegen") || pathname.startsWith("/grammatik");
 
   return (
     <nav className="mx-auto flex max-w-3xl items-center gap-3 overflow-x-auto whitespace-nowrap pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] text-sm sm:gap-4">

@@ -4,6 +4,7 @@ import { as, makeReq } from "./helpers";
 const mockPrisma = vi.hoisted(() => ({
   vocab: { findMany: vi.fn() },
   attempt: { findMany: vi.fn() },
+  grammarAttempt: { findMany: vi.fn() },
   lesson: { findMany: vi.fn() },
   user: { upsert: vi.fn(), findUnique: vi.fn() },
 }));
@@ -35,6 +36,7 @@ const languageAttempts = [
 const allDates = [...languageAttempts.map((a) => ({ createdAt: a.createdAt })), { createdAt: at("2026-11-27") }];
 
 function setup() {
+  mockPrisma.grammarAttempt.findMany.mockResolvedValue([]);
   mockPrisma.lesson.findMany.mockResolvedValue(lessons);
   mockPrisma.vocab.findMany.mockResolvedValue(vocabs);
   mockPrisma.user.upsert.mockResolvedValue({ id: "u1", classId: null, schoolClass: null });
@@ -61,6 +63,14 @@ describe("GET /api/stats", () => {
 
   it("returns 404 for a lesson that is not in this language", async () => {
     expect((await GET(makeReq("/api/stats?language=latein&lessonId=other"))).status).toBe(404);
+  });
+
+  it("ALE-99: the streak counts form-trainer answers (Berlin day), totals do not", async () => {
+    // 26.11. 00:30 Berlin = 25.11. 23:30 UTC; schließt an die Vokabel-Tage 27.–29.11. an
+    mockPrisma.grammarAttempt.findMany.mockResolvedValue([{ createdAt: new Date("2026-11-25T23:30:00Z") }]);
+    const body = await (await GET(makeReq("/api/stats?language=latein&days=7"))).json();
+    expect(body.streak).toEqual({ current: 4, longest: 4, practicedToday: true });
+    expect(body.totals).toEqual({ attempts: 4, correct: 3 });
   });
 
   it("aggregates streak, totals, days and lessons for a language", async () => {
