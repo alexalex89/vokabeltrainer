@@ -23,8 +23,8 @@ const overview = {
       irregular: false,
       isNew: false,
       rows: [
-        { key: "nom.sg", label: "Nom. Sg.", stem: "amic", ending: "a", isNew: false },
-        { key: "nom.pl", label: "Nom. Pl.", stem: "amic", ending: "ae", isNew: false },
+        { key: "nom.sg", stem: "amic", ending: "a", isNew: false },
+        { key: "nom.pl", stem: "amic", ending: "ae", isNew: false },
       ],
     },
   ],

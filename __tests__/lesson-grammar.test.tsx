@@ -7,7 +7,7 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
-const row = (key: string, label: string, stem: string, ending: string, isNew = false) => ({ key, label, stem, ending, isNew });
+const row = (key: string, stem: string, ending: string, isNew = false) => ({ key, stem, ending, isNew });
 const base = { lesson: { id: "l2", name: "Lektion 2", textbookName: "Buch" }, reason: null, skills: [], tables: [], examples: [], topics: [] };
 const dative = {
   ...base,
@@ -21,7 +21,7 @@ const dative = {
       meaning: "Freundin",
       irregular: false,
       isNew: false,
-      rows: [row("nom.sg", "Nom. Sg.", "amic", "a"), row("dat.sg", "Dat. Sg.", "amic", "ae", true), row("nom.pl", "Nom. Pl.", "amic", "ae"), row("dat.pl", "Dat. Pl.", "amic", "is", true)],
+      rows: [row("nom.sg", "amic", "a"), row("dat.sg", "amic", "ae", true), row("nom.pl", "amic", "ae"), row("dat.pl", "amic", "is", true)],
     },
     {
       id: "pattern:victor",
@@ -31,7 +31,7 @@ const dative = {
       meaning: "Sieger",
       irregular: false,
       isNew: true,
-      rows: [row("nom.sg", "Nom. Sg.", "victor", "", true), row("dat.sg", "Dat. Sg.", "victor", "i", true)],
+      rows: [row("nom.sg", "victor", "", true), row("dat.sg", "victor", "i", true)],
     },
   ],
   examples: [{ vocabId: "v1", term: "puella", meanings: ["Mädchen"], paradigm: "a-Deklination", table: [{ key: "dat.sg", label: "Dat. Sg.", form: "puellae" }] }],

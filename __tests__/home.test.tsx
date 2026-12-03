@@ -169,6 +169,13 @@ describe("Home: Einprägen and Abfragen (ALE-96)", () => {
     expect(within(card2).getByRole("link", { name: "Grammatik ansehen" })).toHaveAttribute("href", "/grammatik/lektion?lessonId=l2");
   });
 
+  it("ALE-102: lessons with grammar but no practicable topic yet still get the lesson entry, without practice links", async () => {
+    respond(fetchMock, { ...withLessons, lessons: withLessons.lessons.map((l) => ({ ...l, grammar: l.id === "l2" })) }, ALL, []);
+    render(<Home />);
+    const card = await screen.findByTestId("grammar-card");
+    expect(within(card).getAllByRole("link").map((l) => l.textContent)).toEqual(["Nachschlagen", "Grammatik ansehen"]);
+  });
+
   it("calls the Leitner card Abfragen (Karteikasten)", async () => {
     respond(fetchMock, withLessons);
     render(<Home />);

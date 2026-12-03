@@ -65,13 +65,13 @@ beforeEach(() => {
 /** ALE-100: sichtbare Latein-Lektionen mit ihren Fertigkeiten (jede Liste = eine Lektion). */
 const lessonsWith = (...lists: string[][]) =>
   mockPrisma.lesson.findMany.mockResolvedValue(
-    lists.map((l, i) => ({ id: `l${i + 1}`, name: `Lektion ${i + 1}`, textbook: { name: "Buch" }, skills: l.map((skillKey) => ({ skillKey })) })),
+    lists.map((l, i) => ({ id: `l${i + 1}`, name: `Lektion ${i + 1}`, textbookId: "b1", textbook: { name: "Buch" }, skills: l.map((skillKey) => ({ skillKey })) })),
   );
 /** ALE-102: eine Abfrage für Freischaltung und „neu in Lektion X“, in der Reihenfolge der Startseite. */
 const LATIN_LESSONS_QUERY = {
   where: visibleLatin,
   orderBy: [{ textbook: { name: "asc" } }, { position: "asc" }, { createdAt: "asc" }],
-  select: { id: true, name: true, textbook: { select: { name: true } }, skills: { select: { skillKey: true } } },
+  select: { id: true, name: true, textbookId: true, textbook: { select: { name: true } }, skills: { select: { skillKey: true } } },
 };
 
 describe("GET /api/grammar/tasks", () => {
@@ -542,8 +542,8 @@ describe("ALE-101: GET /api/grammar/lookup (Nachschlagen)", () => {
         irregular: false,
         isNew: false,
         rows: [
-          { key: "nom.sg", label: "Nom. Sg.", stem: "amic", ending: "a", isNew: false },
-          { key: "nom.pl", label: "Nom. Pl.", stem: "amic", ending: "ae", isNew: false },
+          { key: "nom.sg", stem: "amic", ending: "a", isNew: false },
+          { key: "nom.pl", stem: "amic", ending: "ae", isNew: false },
         ],
       },
     ]);
@@ -634,6 +634,19 @@ describe("ALE-102: GET /api/grammar/lesson (Grammatik einer Lektion)", () => {
     // Übergang für den Lernenden: alles frei – die Lektionsseite zeigt trotzdem nur, was L2 neu bringt
     expect(ids(body.tables)).toEqual(["pattern:esse", "pattern:posse"]);
     expect(body.topics).toEqual(["esse-posse"]);
+  });
+
+  it("earlier means earlier in the same textbook: the first lesson of a second book is not nothing-new", async () => {
+    mockPrisma.lesson.findMany.mockResolvedValue([
+      { id: "a1", name: "Lektion 1", textbookId: "bA", textbook: { name: "Buch A" }, skills: [{ skillKey: "subst.nom-akk" }, { skillKey: "subst.dekl-a" }] },
+      { id: "b1", name: "Lektion 1", textbookId: "bB", textbook: { name: "Buch B" }, skills: [{ skillKey: "subst.nom-akk" }, { skillKey: "subst.dekl-a" }] },
+    ]);
+    mockPrisma.vocab.findMany.mockResolvedValue([]);
+    const body = await json("b1");
+    expect(body.reason).toBeNull();
+    expect(body.lesson).toEqual({ id: "b1", name: "Lektion 1", textbookName: "Buch B" });
+    expect(ids(body.skills)).toEqual(["subst.nom", "subst.akk", "subst.dekl-a"]);
+    expect(body.tables[0].isNew).toBe(true);
   });
 
   it("locked grammar does not leak: only a-declension and nominative unlocked", async () => {

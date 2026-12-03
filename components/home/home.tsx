@@ -45,6 +45,9 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
   // ALE-100: Grammatik-Karte nur mit freigeschalteten Themen; Fehler beim Laden blenden nur die Karte aus
   const { topics: grammarTopics } = useGrammarTopics(language === "latein");
   const quickTopics = QUICK_TOPICS.filter((t) => grammarTopics?.includes(t));
+  const hasTopics = !!grammarTopics?.length;
+  // ALE-102: Lektionen mit Grammatik haben eine Lektionsseite, auch wenn noch kein Thema übbar ist (z. B. nur eine Deklination)
+  const grammarLessons = overview?.lessons.filter((l) => l.grammar) ?? [];
 
   useEffect(() => {
     if (!language) return;
@@ -151,17 +154,21 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
           </Card>
 
           {/* ALE-99: Latein-Formentrainer mit Schnellstart, nur freigeschaltete Themen (ALE-100) */}
-          {language === "latein" && !!grammarTopics?.length && (
+          {language === "latein" && (hasTopics || grammarLessons.length > 0) && (
             <Card data-testid="grammar-card">
               <CardHeader>
                 <CardTitle>Grammatik: Formen üben</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
-                <p className="text-sm text-muted-foreground">Formen bestimmen, bilden und umformen – mit den Wörtern deiner Lektionen.</p>
-                {/* ALE-101: Wiederholen nach Lernstand pro Fertigkeit */}
-                <Button asChild className="h-11 w-full md:h-9">
-                  <Link href={topicHref(DUE)}>{DUE_LABEL}</Link>
-                </Button>
+                {hasTopics && (
+                  <>
+                    <p className="text-sm text-muted-foreground">Formen bestimmen, bilden und umformen – mit den Wörtern deiner Lektionen.</p>
+                    {/* ALE-101: Wiederholen nach Lernstand pro Fertigkeit */}
+                    <Button asChild className="h-11 w-full md:h-9">
+                      <Link href={topicHref(DUE)}>{DUE_LABEL}</Link>
+                    </Button>
+                  </>
+                )}
                 {quickTopics.length > 0 && (
                   <div className="grid grid-cols-2 gap-2">
                     {quickTopics.map((t) => (
@@ -171,26 +178,26 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
                     ))}
                   </div>
                 )}
-                <div className="grid grid-cols-2 gap-2">
-                  <Button asChild variant="secondary" className="h-11 md:h-9">
-                    <Link href="/grammatik">Alle Themen</Link>
-                  </Button>
+                <div className={cn("grid gap-2", hasTopics && "grid-cols-2")}>
+                  {hasTopics && (
+                    <Button asChild variant="secondary" className="h-11 md:h-9">
+                      <Link href="/grammatik">Alle Themen</Link>
+                    </Button>
+                  )}
                   {/* ALE-102: Regeln und Mustertabellen direkt von der Startseite */}
                   <Button asChild variant="secondary" className="h-11 md:h-9">
                     <Link href={LOOKUP_HREF}>Nachschlagen</Link>
                   </Button>
                 </div>
                 {/* ALE-102: hier statt beim Einprägen, dessen Auswahl nur Lektionen mit Vokabeln kennt */}
-                {overview.lessons.some((l) => l.grammar) && (
+                {grammarLessons.length > 0 && (
                   <>
                     <select className={selectClass} value={grammarLesson} onChange={(e) => setGrammarLesson(e.target.value)} aria-label="Lektion für Grammatik">
-                      {overview.lessons
-                        .filter((l) => l.grammar)
-                        .map((l) => (
-                          <option key={l.id} value={l.id}>
-                            {l.textbookName} – {l.name}
-                          </option>
-                        ))}
+                      {grammarLessons.map((l) => (
+                        <option key={l.id} value={l.id}>
+                          {l.textbookName} – {l.name}
+                        </option>
+                      ))}
                     </select>
                     <Button asChild variant="secondary" className="h-11 w-full md:h-9">
                       <Link href={`/grammatik/lektion?lessonId=${encodeURIComponent(grammarLesson)}`}>Grammatik ansehen</Link>

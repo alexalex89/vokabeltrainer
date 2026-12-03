@@ -51,6 +51,7 @@ export async function loadUnlocked(learner: Learner): Promise<Unlocked> {
 interface LatinLesson {
   id: string;
   name: string;
+  textbookId: string;
   textbookName: string;
   skills: string[];
 }
@@ -60,9 +61,9 @@ async function loadLatinLessons(learner: Learner): Promise<LatinLesson[]> {
   const lessons = await prisma.lesson.findMany({
     where: latinLessons(learner),
     orderBy: LESSON_ORDER,
-    select: { id: true, name: true, textbook: { select: { name: true } }, skills: { select: { skillKey: true } } },
+    select: { id: true, name: true, textbookId: true, textbook: { select: { name: true } }, skills: { select: { skillKey: true } } },
   });
-  return lessons.map((l) => ({ id: l.id, name: l.name, textbookName: l.textbook.name, skills: l.skills.map((s) => s.skillKey) }));
+  return lessons.map((l) => ({ id: l.id, name: l.name, textbookId: l.textbookId, textbookName: l.textbook.name, skills: l.skills.map((s) => s.skillKey) }));
 }
 
 /** Lernstand pro Fertigkeit und Modus (ALE-101) als Map `progressKey(skill, mode)` → Zustand. */
@@ -274,7 +275,8 @@ function practiceTopics(tables: readonly PatternTable[], unlocked: Unlocked): To
 /**
  * Grammatik einer Lektion (ALE-102): was sie neu einführt, mit Regeln, Mustertabellen, Beispielen aus ihren Wörtern
  * und passenden Themen. null, wenn der Benutzer die Lektion nicht sieht oder sie nicht Latein ist. Neu ist, was die
- * Lektionen bis X gegenüber denen davor freischalten (`lessonNews`); gezeigt wird nur, was für den Benutzer frei ist.
+ * Lektionen bis X gegenüber denen davor freischalten (`lessonNews`) – „davor“ nur im selben Buch, sonst wäre die erste
+ * Lektion eines zweiten Buches „nichts Neues“. Gezeigt wird nur, was für den Benutzer frei ist.
  */
 export async function lessonGrammar(learner: Learner, lessonId: string): Promise<LessonGrammar | null> {
   const lessons = await loadLatinLessons(learner);
@@ -286,7 +288,8 @@ export async function lessonGrammar(learner: Learner, lessonId: string): Promise
   if (!withSkills(lessons[index])) return { ...empty, reason: "no-skills" };
 
   const unlocked = unlockedFrom(lessons);
-  const news = lessonNews(lessons.slice(0, index).filter(withSkills), lessons[index]);
+  const earlier = lessons.slice(0, index).filter((l) => l.textbookId === lessons[index].textbookId && withSkills(l));
+  const news = lessonNews(earlier, lessons[index]);
   const skills = rulesFor(news.skills, unlocked);
   const tables = lessonPatternTables(news, unlocked);
   if (!skills.length && !tables.length) return { ...empty, reason: "nothing-new" };

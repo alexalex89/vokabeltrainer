@@ -1,4 +1,4 @@
-import { NOUN_KEYS, PARADIGM_LABELS, VERB_KEYS, describe, generate, isVerbParadigm, type FeatureKey, type Lexeme, type Paradigm } from "@/lib/latin/forms";
+import { NOUN_KEYS, PARADIGM_LABELS, VERB_KEYS, generate, isVerbParadigm, type FeatureKey, type Lexeme, type Paradigm } from "@/lib/latin/forms";
 import { IRREGULAR_VERB_PARADIGMS, LEITNER_SKILL_KEYS, featuresForParadigm, leitnerSkillUnlocked, unlockedFrom, type LeitnerSkillKey, type Unlocked } from "@/lib/latin/skills";
 
 /**
@@ -39,7 +39,6 @@ const PATTERN_WORDS: readonly PatternWord[] = [
 
 export interface PatternRow {
   key: FeatureKey;
-  label: string;
   /** Bei unregelmäßigen Formen und Formen ohne sichtbare Endung (victor, corpus) die ganze Form, `ending` leer. */
   stem: string;
   ending: string;
@@ -87,7 +86,7 @@ export function patternTables(unlocked: Unlocked, news?: LessonNews): PatternTab
     const newKeys = news?.rows.get(paradigm);
     const rows = generate(lexeme)
       .filter((f) => free.has(f.key))
-      .map((f) => ({ key: f.key, label: describe(f.key), ...splitForm(lexeme, f.form), isNew: !!newKeys?.has(f.key) }));
+      .map((f) => ({ key: f.key, ...splitForm(lexeme, f.form), isNew: !!newKeys?.has(f.key) }));
     if (!rows.length) return [];
     const isNew = !!news?.paradigms.has(paradigm);
     return [{ id: lexeme.vocabId, paradigm, label, term, meaning, irregular: isIrregular(paradigm), isNew, rows }];
