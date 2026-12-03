@@ -43,7 +43,8 @@ export async function POST(req: NextRequest) {
           skillKey: EXERCISE_SKILL[a.exercise],
           taskType: `sentence-${a.exercise}`,
           vocabId: null,
-          features: { words: a.words, answer: a.answer },
+          // erzeugte Formen statt der Schreibweise des Clients
+          features: { words: a.words.map((w, i) => ({ vocabId: w.vocabId, form: result.words[i].form })), answer: a.answer },
           correct: result.correct,
         },
       });

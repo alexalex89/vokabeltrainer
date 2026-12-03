@@ -282,7 +282,8 @@ const quote = (s: string) => `„${s}“`;
 
 /** Bewertet eine Antwort zur geprüften Zerlegung. */
 export function gradeSentence(answer: SentenceAnswer, tokens: readonly Token[], parse: readonly Reading[]): SentenceOutcome {
-  const words = tokens.map((t, i) => ({ form: t.form, role: parse[i].role, analysis: describe(parse[i].key) }));
+  // die erzeugte Form, nicht die Schreibweise des Clients (Groß-/Kleinschreibung, Längenzeichen)
+  const words = tokens.map((t, i) => ({ form: formOf(t.lex, parse[i].key)!, role: parse[i].role, analysis: describe(parse[i].key) }));
   const verbAt = parse.findIndex((p) => p.role === "praedikat");
   const subjectAt = parse.findIndex((p) => p.role === "subjekt");
   const numerus = numerusOf(parse[verbAt].key);
@@ -291,7 +292,7 @@ export function gradeSentence(answer: SentenceAnswer, tokens: readonly Token[], 
   switch (answer.exercise) {
     case "praedikat":
       correct = answer.index === verbAt && answer.numerus === numerus;
-      solution = `Prädikat: ${quote(tokens[verbAt].form)} (${numerus === "sg" ? "Singular" : "Plural"}) – wie das Subjekt ${quote(tokens[subjectAt].form)} (${describe(parse[subjectAt].key)}).`;
+      solution = `Prädikat: ${quote(words[verbAt].form)} (${numerus === "sg" ? "Singular" : "Plural"}) – wie das Subjekt ${quote(words[subjectAt].form)} (${describe(parse[subjectAt].key)}).`;
       break;
     case "akkusativ":
     case "dativ": {
@@ -299,7 +300,7 @@ export function gradeSentence(answer: SentenceAnswer, tokens: readonly Token[], 
       const expected = parse.flatMap((p, i) => (p.role === role ? [i] : []));
       const given = new Set(answer.indices);
       correct = given.size === expected.length && expected.every((i) => given.has(i));
-      solution = `${answer.exercise === "akkusativ" ? "Akkusativ" : "Dativ"}: ${expected.map((i) => `${quote(tokens[i].form)} (${describe(parse[i].key)})`).join(", ")}.`;
+      solution = `${answer.exercise === "akkusativ" ? "Akkusativ" : "Dativ"}: ${expected.map((i) => `${quote(words[i].form)} (${describe(parse[i].key)})`).join(", ")}.`;
       break;
     }
     case "satzglieder":

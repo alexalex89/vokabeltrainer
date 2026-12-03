@@ -749,6 +749,14 @@ describe("ALE-103: Satzaufgaben (/api/grammar/sentences)", () => {
     expect(skills).toEqual(["satz.subjekt-praedikat", "satz.akk-objekt"]);
   });
 
+  it("POST answers and logs the generated forms, not the client's spelling", async () => {
+    lessonsWith(L1, L2);
+    const body = await (await post({ ...akk([0]), words: [{ vocabId: "v5", form: "HORTUM" }, ...sentence.slice(1)] })).json();
+    expect(body).toMatchObject({ correct: true, solution: "Akkusativ: „hortum“ (Akk. Sg.)." });
+    expect(body.words[0].form).toBe("hortum");
+    expect(mockPrisma.grammarAttempt.create.mock.calls[0][0].data.features.words[0]).toEqual({ vocabId: "v5", form: "hortum" });
+  });
+
   it("POST 404 for a word the learner does not see, 409 for a word that is not usable", async () => {
     lessonsWith(L1, L2);
     mockPrisma.vocab.findMany.mockResolvedValue([puella, ambulare]);

@@ -63,8 +63,8 @@ const DUE_EXERCISES: Record<SentenceSkillKey, readonly SentenceExercise[]> = {
 function probeRng(): Rng {
   let s = 1;
   return () => {
-    s = (s * 1103515245 + 12345) % 2147483648;
-    return s / 2147483648;
+    s = (Math.imul(s, 1103515245) + 12345) >>> 0;
+    return s / 4294967296;
   };
 }
 
