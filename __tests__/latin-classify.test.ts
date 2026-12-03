@@ -58,6 +58,15 @@ describe("classifyLatin – Verben, 3. P. Sg. (Wortschatz 1)", () => {
   });
 });
 
+describe("classifyLatin – unregelmäßige Verben", () => {
+  it("īre and compounds, ferre, velle are unsure as irregular", () => {
+    expect(classifyLatin(verb("īre", "eō"))).toEqual({ status: "unsure", reason: REASONS.irregular });
+    expect(classifyLatin(verb("adīre", "adeō"))).toEqual({ status: "unsure", reason: REASONS.irregular });
+    expect(classifyLatin(verb("ferre", "ferō"))).toEqual({ status: "unsure", reason: REASONS.irregular });
+    expect(classifyLatin(verb("velle", "volō"))).toEqual({ status: "unsure", reason: REASONS.irregular });
+  });
+});
+
 describe("classifyLatin – esse und posse", () => {
   it("esse, posse and esse compounds by prefix", () => {
     expect(classifyLatin(verb("esse", "sum"))).toEqual({ status: "ok", paradigm: "esse", stem: "", flags: [] });
@@ -119,6 +128,12 @@ describe("classifyLatin – Substantive mit Genitiv", () => {
     expect(classifyLatin(noun("puerī", "m", "puerōrum"))).toMatchObject({ paradigm: "decl-o", stem: "puer", flags: ["pluralOnly"] });
     expect(classifyLatin(noun("arma", "n", "armōrum"))).toMatchObject({ paradigm: "decl-o", stem: "arm", flags: ["neuter", "pluralOnly"] });
     expect(classifyLatin(noun("maiōrēs", "m", "maiōrum"))).toMatchObject({ paradigm: "decl-kons", stem: "maior", flags: ["pluralOnly"] });
+  });
+  it("deus, deī is o-Deklination, not e-Deklination", () => {
+    expect(classifyLatin(noun("deus", "m", "deī"))).toEqual({ status: "ok", paradigm: "decl-o", stem: "de", flags: [] });
+  });
+  it("u-Deklination with full genitive is unsure", () => {
+    expect(classifyLatin(noun("exercitus", "m", "exercitūs"))).toEqual({ status: "unsure", reason: REASONS.genitiveMismatch });
   });
   it("unsure: e-Deklination, i-Stamm-Neutra, mismatching genitive, kons. without genus", () => {
     expect(classifyLatin(noun("rēs", "f", "reī"))).toEqual({ status: "unsure", reason: REASONS.eDeclension });

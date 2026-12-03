@@ -9,9 +9,16 @@ import { plain, type Flag, type Paradigm } from "@/lib/latin/forms";
  * - "excluded": gehört nicht in den Formentrainer (sonstige Wortart, mehrere Wörter, Eigenname, keine Lernform).
  *
  * Längenzeichen werden nur geprüft, wo die Regel sie braucht (-ēre, -ēs); sonst wird ohne sie verglichen.
+ *
+ * Bekannte Grenzen der Regeln ohne Genitiv (so im Issue festgelegt): „-us + m“ gilt als o-Deklination, trifft also auch
+ * die u-Deklination (exercitus); „-ēs“ gilt als Pluralwort, trifft also auch Wörter wie nūbēs. Ein ausgeschriebener
+ * Genitiv korrigiert das (exercitūs → unsicher, nūbis → kons. Deklination).
  */
 
-/** Bei Regeländerungen erhöhen: Zeilen mit Quelle "auto" werden dann neu klassifiziert. */
+/**
+ * Bei Regeländerungen erhöhen: Zeilen mit Quelle "auto" werden dann neu klassifiziert. Achtung für später (Bestätigen
+ * durch den Admin): Die Version steckt im Fingerabdruck, ein Erhöhen setzt dann auch bestätigte Zeilen auf „unsicher“.
+ */
 export const CLASSIFIER_VERSION = 1;
 
 export interface LatinVocab {
@@ -37,6 +44,7 @@ export const REASONS = {
   konsOrKonsI: "Konsonantische Konjugation mit oder ohne i-Erweiterung? Bitte 1. P. Sg. eintragen",
   longEKons: "-ēre passt nicht zu dieser Lernform",
   esseCompound: "Kompositum von esse mit Lautänderung",
+  irregular: "Unregelmäßiges Verb (noch nicht im Formentrainer)",
   unknownVerb: "Lernform nicht erkannt",
   genusMissing: "Genus fehlt",
   genitiveMissing: "Genitiv fehlt",
@@ -85,7 +93,9 @@ function classifyVerb(lemma: string, stemForms: string | null): Classification {
     const prefix = inf.slice(0, -4);
     return form === prefix + "sum" ? ok("esse", prefix) : unsure(REASONS.esseCompound);
   }
-  if (!/(are|ere|ire)$/.test(inf) || inf.length < 4) return excluded(REASONS.noInfinitive);
+  // īre/adīre (eō), ferre, velle …: Infinitiv, aber unregelmäßig
+  if (inf === "ire" || (inf.endsWith("ire") && form.endsWith("eo")) || /(rre|lle)$/.test(inf)) return unsure(REASONS.irregular);
+  if (!/(are|ere|ire)$/.test(inf)) return excluded(REASONS.noInfinitive);
 
   const base = inf.slice(0, -3);
   const ending = inf.slice(-3);
@@ -167,7 +177,8 @@ function classifyWithGenitive(lemma: string, genitive: string, genus: string | n
     const stem = genitive.slice(0, -2);
     return lemma === stem + "a" ? ok("decl-a", stem) : unsure(REASONS.genitiveMismatch);
   }
-  if (genitive.endsWith("ei")) return unsure(REASONS.eDeclension);
+  // e-Deklination (rēs, reī; diēs, diēī) – nicht deus, deī (o-Deklination)
+  if (genitive.endsWith("ei") && lemma.endsWith("es")) return unsure(REASONS.eDeclension);
   if (genitive.endsWith("i")) {
     if (/(us|um)$/.test(lemma)) {
       const stem = lemma.slice(0, -2);

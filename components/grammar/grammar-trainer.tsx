@@ -84,6 +84,8 @@ export function GrammarTrainer({ topic }: { topic: Topic }) {
   const [reload, setReload] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const nextButton = useRef<HTMLButtonElement>(null);
+  // Sperre gegen doppeltes Absenden (zwei schnelle Enter vor dem Neurendern)
+  const sending = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -130,10 +132,18 @@ export function GrammarTrainer({ topic }: { topic: Topic }) {
     return (
       <div className="space-y-4">
         <p className="text-lg" data-testid="grammar-score">
-          <span className="text-3xl font-semibold">{stats.correct}</span> von {total} richtig
+          <span className="text-3xl font-semibold">{stats.correct}</span> von {total} Antworten richtig
+          <span className="block text-sm text-muted-foreground">Bei der Formenkette zählt jeder Schritt einzeln.</span>
         </p>
         <div className="grid gap-2 sm:grid-cols-2">
-          <Button className="h-11" onClick={() => setReload((r) => r + 1)}>
+          <Button
+            className="h-11"
+            onClick={() => {
+              setTasks(null);
+              setError(null);
+              setReload((r) => r + 1);
+            }}
+          >
             Nochmal {TOPIC_LABELS[topic]}
           </Button>
           <Button asChild variant="secondary" className="h-11">
@@ -149,11 +159,12 @@ export function GrammarTrainer({ topic }: { topic: Topic }) {
   const usesInput = task.type !== "identify";
 
   async function submit() {
-    if (!task || submitting) return;
+    if (!task || sending.current) return;
     if (task.type === "identify" && chosen.length === 0) {
       setHint(true);
       return;
     }
+    sending.current = true;
     setSubmitting(true);
     setSubmitError(null);
     try {
@@ -165,6 +176,7 @@ export function GrammarTrainer({ topic }: { topic: Topic }) {
     } catch (e) {
       setSubmitError(e as Error);
     } finally {
+      sending.current = false;
       setSubmitting(false);
     }
   }

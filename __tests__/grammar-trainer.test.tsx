@@ -69,7 +69,22 @@ describe("GrammarTrainer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Prüfen" }));
     expect(await screen.findByText("Richtig!")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Weiter" }));
-    expect(await screen.findByTestId("grammar-score")).toHaveTextContent("1 von 2 richtig");
+    expect(await screen.findByTestId("grammar-score")).toHaveTextContent("1 von 2 Antworten richtig");
+    // Nochmal lädt eine neue Runde
+    fireEvent.click(screen.getByRole("button", { name: /Nochmal/ }));
+    expect(await screen.findByTestId("grammar-prompt")).toHaveTextContent("puellae");
+    expect(fetchMock.mock.calls.filter((c) => String(c[0]).startsWith("/api/grammar/tasks"))).toHaveLength(2);
+  });
+
+  it("sends a double submit only once", async () => {
+    serve([build]);
+    render(<GrammarTrainer topic="dativ" />);
+    const input = await screen.findByPlaceholderText("ohne Längenzeichen");
+    fireEvent.change(input, { target: { value: "puellis" } });
+    fireEvent.submit(input.closest("form")!);
+    fireEvent.submit(input.closest("form")!);
+    expect(await screen.findByText("Richtig!")).toBeInTheDocument();
+    expect(posted).toHaveLength(1);
   });
 
   it("build: input without macrons, Enter submits and continues", async () => {
@@ -82,7 +97,7 @@ describe("GrammarTrainer", () => {
     expect(await screen.findByText("Richtig!")).toBeInTheDocument();
     expect(posted[0]).toMatchObject({ taskType: "build", key: "dat.pl", answer: "puellis" });
     fireEvent.submit(input.closest("form")!);
-    expect(await screen.findByTestId("grammar-score")).toHaveTextContent("1 von 1 richtig");
+    expect(await screen.findByTestId("grammar-score")).toHaveTextContent("1 von 1 Antworten richtig");
   });
 
   it("chain: each step is graded on its own and continues from the correct form after a mistake", async () => {
@@ -107,7 +122,7 @@ describe("GrammarTrainer", () => {
       ["chain", "dat.pl"],
     ]);
     fireEvent.click(screen.getByRole("button", { name: "Weiter" }));
-    expect(await screen.findByTestId("grammar-score")).toHaveTextContent("1 von 2 richtig");
+    expect(await screen.findByTestId("grammar-score")).toHaveTextContent("1 von 2 Antworten richtig");
   });
 
   it("explains when there are no words for the topic", async () => {
@@ -126,7 +141,7 @@ describe("GrammarTrainer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Prüfen" }));
     expect(await screen.findByText("Dieses Wort wird gerade nicht geübt.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Aufgabe überspringen" }));
-    expect(await screen.findByTestId("grammar-score")).toHaveTextContent("0 von 0 richtig");
+    expect(await screen.findByTestId("grammar-score")).toHaveTextContent("0 von 0 Antworten richtig");
   });
 });
 
