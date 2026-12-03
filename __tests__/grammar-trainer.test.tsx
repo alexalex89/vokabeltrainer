@@ -3,6 +3,8 @@ import { render, screen, fireEvent, within } from "@testing-library/react";
 import { DUE, GrammarTopics, GrammarTrainer, FormTable } from "@/components/grammar/grammar-trainer";
 import { ALL_FEATURES, generate, formTable, type Lexeme } from "@/lib/latin/forms";
 import { gradeBuild, gradeIdentify, type Task } from "@/lib/latin/tasks";
+import { gradeSentence, parseSentence, type SentenceTask } from "@/lib/latin/sentences";
+import { ALL_UNLOCKED } from "@/lib/latin/skills";
 
 /** ALE-99: Formentrainer-Oberfläche; die Bewertung kommt aus der echten Logik, nur fetch ist gemockt. */
 function json(body: unknown, status = 200) {
@@ -248,5 +250,121 @@ describe("FormTable", () => {
     expect(within(table).getAllByRole("row")).toHaveLength(3); // Kopf + Nom. + Akk.
     expect(table).not.toHaveTextContent("Dat.");
     expect(table).not.toHaveTextContent("puellis");
+  });
+});
+
+describe("ALE-103: Satzaufgaben", () => {
+  const fetchMock = vi.fn();
+  const posted: Record<string, unknown>[] = [];
+  const hortus: Lexeme = { vocabId: "v5", paradigm: "decl-o", stem: "hort", lemma: "hortus", flags: [] };
+  const ambulare: Lexeme = { vocabId: "v2", paradigm: "conj-a", stem: "ambul", lemma: "ambulare", flags: [] };
+  const lexemes = new Map([puella, hortus, ambulare].map((l) => [l.vocabId, l]));
+  const words = [
+    { vocabId: "v1", term: "puella", meanings: ["Mädchen"], form: "puellae" },
+    { vocabId: "v5", term: "hortus", meanings: ["Garten"], form: "hortum" },
+    { vocabId: "v2", term: "ambulare", meanings: ["spazieren gehen"], form: "ambulant" },
+  ];
+  const task = (exercise: SentenceTask["exercise"], over: Partial<SentenceTask> = {}): SentenceTask => ({
+    id: "1",
+    type: "sentence",
+    exercise,
+    skillKey: exercise === "akkusativ" ? "satz.akk-objekt" : exercise === "dativ" ? "satz.dat-objekt" : "satz.subjekt-praedikat",
+    words,
+    roles: ["subjekt", "praedikat", "akk-objekt", "dat-objekt"],
+    ...over,
+  });
+  function serve(url: string, tasks: SentenceTask[]) {
+    fetchMock.mockImplementation(async (u: string, init?: RequestInit) => {
+      if (u === url) return json({ tasks });
+      const body = JSON.parse(String(init?.body));
+      posted.push(body);
+      const tokens = body.words.map((w: { vocabId: string; form: string }) => ({ lex: lexemes.get(w.vocabId)!, form: w.form }));
+      return json(gradeSentence({ exercise: body.exercise, ...body.answer }, tokens, parseSentence(tokens, ALL_UNLOCKED)[0]));
+    });
+  }
+  beforeEach(() => {
+    fetchMock.mockReset();
+    posted.length = 0;
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("akkusativ: tap words, the server grades, the analysis of each word is shown", async () => {
+    serve("/api/grammar/sentences?exercise=akkusativ", [task("akkusativ")]);
+    render(<GrammarTrainer topic="satz:akkusativ" />);
+    expect(await screen.findByTestId("sentence-prompt")).toHaveTextContent("Tippe alle Akkusative an.");
+    const sentence = screen.getByTestId("sentence");
+    fireEvent.click(screen.getByRole("button", { name: "Prüfen" }));
+    expect(await screen.findByText("Tippe mindestens ein Wort an.")).toBeInTheDocument();
+    fireEvent.click(within(sentence).getByRole("button", { name: "hortum" }));
+    expect(within(sentence).getByRole("button", { name: "hortum" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Prüfen" }));
+    expect(await screen.findByText("Richtig!")).toBeInTheDocument();
+    expect(posted).toEqual([{ exercise: "akkusativ", words: words.map(({ vocabId, form }) => ({ vocabId, form })), answer: { exercise: "akkusativ", indices: [1] } }]);
+    expect(screen.getByTestId("sentence-analysis")).toHaveTextContent("puellae: Subjekt (Nom. Pl.)");
+    expect(screen.getByText("1 / 1 · ✓ 1 · ✗ 0")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Weiter" }));
+    expect(await screen.findByTestId("grammar-score")).toHaveTextContent("1 von 1");
+  });
+
+  it("praedikat: one word and the number; a wrong number is wrong", async () => {
+    serve("/api/grammar/sentences?exercise=praedikat", [task("praedikat")]);
+    render(<GrammarTrainer topic="satz:praedikat" />);
+    const sentence = await screen.findByTestId("sentence");
+    fireEvent.click(within(sentence).getByRole("button", { name: "puellae" }));
+    fireEvent.click(within(sentence).getByRole("button", { name: "ambulant" }));
+    expect(within(sentence).getByRole("button", { name: "puellae" })).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(screen.getByRole("button", { name: "Prüfen" }));
+    expect(await screen.findByText("Wähle Singular oder Plural.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Singular" }));
+    fireEvent.click(screen.getByRole("button", { name: "Prüfen" }));
+    expect(await screen.findByText("Leider falsch.")).toBeInTheDocument();
+    expect(screen.getByTestId("sentence-feedback")).toHaveTextContent("Prädikat: „ambulant“ (Plural) – wie das Subjekt „puellae“ (Nom. Pl.).");
+  });
+
+  it("satzglieder: a role per word, short chip labels with full accessible names, all tap targets h-11", async () => {
+    serve("/api/grammar/sentences?exercise=satzglieder", [task("satzglieder", { roles: ["subjekt", "praedikat", "akk-objekt"] })]);
+    render(<GrammarTrainer topic="satz:satzglieder" />);
+    await screen.findByTestId("sentence");
+    // ohne das aufklappbare Glossar (details hat die Rolle group)
+    const groups = screen.getAllByRole("group").filter((g) => g.hasAttribute("aria-labelledby"));
+    expect(groups).toHaveLength(3);
+    expect(within(groups[0]).getAllByRole("button").map((b) => b.textContent)).toEqual(["Subjekt", "Prädikat", "Akk.-Obj."]);
+    expect(within(groups[0]).getByRole("button", { name: "Akkusativ-Objekt" })).toHaveClass("h-11");
+    fireEvent.click(within(groups[0]).getByRole("button", { name: "Subjekt" }));
+    fireEvent.click(within(groups[1]).getByRole("button", { name: "Akkusativ-Objekt" }));
+    fireEvent.click(screen.getByRole("button", { name: "Prüfen" }));
+    expect(await screen.findByText("Ordne jedem Wort ein Satzglied zu.")).toBeInTheDocument();
+    fireEvent.click(within(groups[2]).getByRole("button", { name: "Prädikat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Prüfen" }));
+    expect(await screen.findByText("Richtig!")).toBeInTheDocument();
+    expect(posted[0].answer).toEqual({ exercise: "satzglieder", roles: ["subjekt", "akk-objekt", "praedikat"] });
+  });
+
+  it("the due round mixes form and sentence tasks", async () => {
+    serve("/api/grammar/due", [task("dativ", { id: "1" }), task("akkusativ", { id: "2" })]);
+    render(<GrammarTrainer topic={DUE} />);
+    expect(await screen.findByTestId("sentence-prompt")).toHaveTextContent("Tippe alle Dative an.");
+    expect(screen.getByText("Fällige Grammatik")).toBeInTheDocument();
+  });
+
+  it("explains a locked or empty sentence exercise", async () => {
+    fetchMock.mockImplementation(async () => json({ tasks: [], locked: true }));
+    const { unmount } = render(<GrammarTrainer topic="satz:dativ" />);
+    expect(await screen.findByTestId("grammar-empty")).toHaveTextContent("„Dative markieren“ ist für dich noch nicht freigeschaltet");
+    unmount();
+    fetchMock.mockImplementation(async () => json({ tasks: [] }));
+    render(<GrammarTrainer topic="satz:dativ" />);
+    expect(await screen.findByTestId("grammar-empty")).toHaveTextContent("noch keine Sätze bilden");
+  });
+
+  it("topic selection: a card with the unlocked sentence exercises", async () => {
+    fetchMock.mockImplementation(async () => json({ topics: ["nom-akk", "gemischt"], sentences: ["praedikat", "satzglieder"] }));
+    render(<GrammarTopics />);
+    const card = await screen.findByTestId("sentence-exercises");
+    expect(within(card).getAllByRole("link").map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
+      ["Prädikat und Numerus", "/grammatik?satz=praedikat"],
+      ["Satzglieder zuordnen", "/grammatik?satz=satzglieder"],
+    ]);
   });
 });

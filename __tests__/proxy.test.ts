@@ -57,13 +57,13 @@ describe("proxy (ALE-90)", () => {
 
   it("allowlists only existing routes, and the learning pages need nothing else", () => {
     for (const p of LEARNING_API_PATHS) expect(routes).toContain(p);
-    expect([...LEARNING_API_PATHS].sort()).toEqual(["/api/design", "/api/grammar/answer", "/api/grammar/due", "/api/grammar/lesson", "/api/grammar/lookup", "/api/grammar/tasks", "/api/grammar/topics", "/api/health", "/api/me", "/api/overview", "/api/practice", "/api/practice/answer", "/api/stats", "/api/study"]);
+    expect([...LEARNING_API_PATHS].sort()).toEqual(["/api/design", "/api/grammar/answer", "/api/grammar/due", "/api/grammar/lesson", "/api/grammar/lookup", "/api/grammar/sentences", "/api/grammar/sentences/answer", "/api/grammar/tasks", "/api/grammar/topics", "/api/health", "/api/me", "/api/overview", "/api/practice", "/api/practice/answer", "/api/stats", "/api/study"]);
     expect(adminRoutes.length).toBeGreaterThan(0);
   });
 
   it("covers every API call of the learning and statistics pages", () => {
     const calls = learnerApiCalls();
-    expect(calls).toEqual(["/api/design", "/api/grammar/answer", "/api/grammar/due", "/api/grammar/lesson", "/api/grammar/lookup", "/api/grammar/tasks", "/api/grammar/topics", "/api/me", "/api/overview", "/api/practice", "/api/practice/answer", "/api/stats", "/api/study"]);
+    expect(calls).toEqual(["/api/design", "/api/grammar/answer", "/api/grammar/due", "/api/grammar/lesson", "/api/grammar/lookup", "/api/grammar/sentences", "/api/grammar/sentences/answer", "/api/grammar/tasks", "/api/grammar/topics", "/api/me", "/api/overview", "/api/practice", "/api/practice/answer", "/api/stats", "/api/study"]);
     for (const c of calls) expect(LEARNING_API_PATHS).toContain(c);
   });
 

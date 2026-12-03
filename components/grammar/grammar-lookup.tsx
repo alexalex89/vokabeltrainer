@@ -60,6 +60,28 @@ export function GrammarLookup() {
         <p data-testid="lookup-empty">Für dich ist noch keine Grammatik zum Nachschlagen freigeschaltet.</p>
       ) : (
         <>
+          {/* ALE-102: Muster an festen Beispielwörtern, nur freigeschaltete Zeilen */}
+          {overview.patterns.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Mustertabellen</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <PatternTables tables={overview.patterns} />
+              </CardContent>
+            </Card>
+          )}
+          {overview.rules.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Regeln</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <Rules rules={overview.rules} collapsed />
+              </CardContent>
+            </Card>
+          )}
+          {/* ALE-103: Muster und Regeln zuerst, die Wortliste darunter */}
           <Card>
             <CardHeader>
               <CardTitle>Wörter ({overview.words.length})</CardTitle>
@@ -91,27 +113,6 @@ export function GrammarLookup() {
               )}
             </CardContent>
           </Card>
-          {/* ALE-102: Muster an festen Beispielwörtern, nur freigeschaltete Zeilen */}
-          {overview.patterns.length > 0 && (
-            <Card>
-              <CardHeader>
-                <CardTitle>Mustertabellen</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <PatternTables tables={overview.patterns} />
-              </CardContent>
-            </Card>
-          )}
-          {overview.rules.length > 0 && (
-            <Card>
-              <CardHeader>
-                <CardTitle>Regeln</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <Rules rules={overview.rules} collapsed />
-              </CardContent>
-            </Card>
-          )}
         </>
       )}
       <Button asChild variant="secondary" className="h-11 w-full">

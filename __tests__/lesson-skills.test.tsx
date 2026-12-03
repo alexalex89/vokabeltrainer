@@ -29,11 +29,26 @@ describe("LessonSkills", () => {
     render(<LessonSkills lessonId="l1" />);
     expect(await screen.findByRole("checkbox", { name: "Nominativ und Akkusativ" })).toBeChecked();
     expect(fetchMock.mock.calls[0][0]).toBe("/api/lessons/l1/skills");
-    expect(screen.getAllByRole("checkbox")).toHaveLength(16);
+    expect(screen.getAllByRole("checkbox")).toHaveLength(19);
+    // ALE-103: Satzlehre als eigene Gruppe
+    expect(within(screen.getByRole("group", { name: "Satzlehre" })).getAllByRole("checkbox").map((c) => c.closest("label")!.textContent)).toEqual([
+      "Subjekt und Prädikat (Kongruenz)",
+      "Akkusativ-Objekt",
+      "Dativ-Objekt",
+    ]);
+    expect(screen.queryByTestId("lesson-skill-sentences")).not.toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Substantive: Deklinationen" })).toBeInTheDocument();
     expect(within(screen.getByRole("group", { name: "Verben: unregelmäßig" })).getByRole("checkbox", { name: "esse und posse (alle Personen)" })).not.toBeChecked();
     expect(screen.getByTestId("lesson-skill-topics")).toHaveTextContent("Themen allein mit dieser Lektion: Nominativ/Akkusativ, Alles gemischt.");
     expect(screen.getByText(/ist für ihre Lernenden noch alles frei/)).toBeInTheDocument();
+  });
+
+  it("ALE-103: names the sentence exercises the ticks unlock on their own", async () => {
+    saved = ["subst.nom", "subst.akk", "verb.3p", "satz.subjekt-praedikat", "satz.akk-objekt", "satz.dat-objekt"];
+    render(<LessonSkills lessonId="l1" />);
+    expect(await screen.findByTestId("lesson-skill-sentences")).toHaveTextContent(
+      "Satzübungen allein mit dieser Lektion: Prädikat und Numerus, Akkusative markieren, Satzglieder zuordnen. Eine Satz-Fertigkeit wirkt erst, wenn auch ihre Formen frei sind",
+    );
   });
 
   it("saves every tick right away (PUT) and untick (DELETE)", async () => {
