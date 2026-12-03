@@ -62,6 +62,8 @@ model Vocab {
   updatedAt      DateTime   @updatedAt
   attempts       Attempt[]
   progress       Progress[]
+  latinLexeme    LatinLexeme?
+  grammarAttempts GrammarAttempt[]
 
   @@index([lessonId])
 }
@@ -99,6 +101,7 @@ model User {
   progress    Progress[]
   attempts    Attempt[]
   releases    LessonRelease[]
+  grammarAttempts GrammarAttempt[]
 }
 
 /// Lernstand eines Benutzers je Vokabel. Fehlt die Zeile, gilt Fach 1, nie abgefragt (fällig).
@@ -150,4 +153,38 @@ model ClassLessonRelease {
 
   @@id([classId, lessonId])
   @@index([lessonId])
+}
+
+/// Klassifikation einer Latein-Vokabel für den Formentrainer (ALE-99). status: "ok" | "unsure" | "excluded" (mit reason).
+/// paradigm z. B. "conj-a", "esse", "decl-kons"; flags Json-Array ("neuter", "pluralOnly"). source: "auto" | "admin".
+/// fingerprint über term, genitive, stemForms, genus, wordType und Regelversion; weicht er ab, wird neu klassifiziert.
+model LatinLexeme {
+  vocabId     String   @id
+  vocab       Vocab    @relation(fields: [vocabId], references: [id], onDelete: Cascade)
+  status      String
+  reason      String?
+  paradigm    String?
+  stem        String?
+  flags       Json     @default("[]")
+  source      String   @default("auto")
+  fingerprint String
+  updatedAt   DateTime @updatedAt
+}
+
+/// Antwort im Formentrainer (ALE-99). skillKey ist eine stabile Code-Konstante (lib/latin/tasks.ts), taskType
+/// "identify" | "build" | "chain", features z. B. { "key": "dat.pl", "answer": "…" }. Zählt zur Lernserie.
+model GrammarAttempt {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skillKey  String
+  taskType  String
+  vocabId   String?
+  vocab     Vocab?   @relation(fields: [vocabId], references: [id], onDelete: SetNull)
+  features  Json     @default("{}")
+  correct   Boolean
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([vocabId])
 }

@@ -110,6 +110,19 @@ describe("Home: Einprägen and Abfragen (ALE-96)", () => {
     expect(screen.getByRole("link", { name: "Lektion ansehen" })).toHaveAttribute("href", "/einpraegen?language=latein&lessonId=l2");
   });
 
+  it("ALE-99: offers the Latin form trainer with quick start, only for Latin", async () => {
+    respond(fetchMock, withLessons);
+    render(<Home />);
+    expect(await screen.findByText("Grammatik: Formen üben")).toBeInTheDocument();
+    const card = screen.getByTestId("grammar-card");
+    expect(within(card).getByRole("link", { name: "Dativ" })).toHaveAttribute("href", "/grammatik?topic=dativ");
+    expect(within(card).getByRole("link", { name: "esse/posse" })).toHaveAttribute("href", "/grammatik?topic=esse-posse");
+    expect(within(card).getByRole("link", { name: "Alle Themen" })).toHaveAttribute("href", "/grammatik");
+    fireEvent.click(screen.getByRole("tab", { name: "Englisch" }));
+    expect(await screen.findByText("Abfragen (Karteikasten)")).toBeInTheDocument();
+    expect(screen.queryByTestId("grammar-card")).not.toBeInTheDocument();
+  });
+
   it("calls the Leitner card Abfragen (Karteikasten)", async () => {
     respond(fetchMock, withLessons);
     render(<Home />);

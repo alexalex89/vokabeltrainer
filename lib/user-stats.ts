@@ -18,7 +18,7 @@ export interface StatsQuery {
  * Statistik eines Benutzers je Sprache, optional je Lektion (ALE-81, pro Benutzer seit ALE-91). `days` begrenzt
  * den Verlauf und die Werte "im Zeitraum"; `totals` und die Lektionstabelle gelten für die gesamte Historie.
  * `lessons` enthält alle Lektionen aus `lessonWhere`. Fächer kommen aus dem Lernstand des Benutzers (fehlend = Fach 1).
- * Die Lernserie zählt sprachübergreifend alle Antworten des Benutzers, bewusst auch aus inzwischen gesperrten
+ * Die Lernserie zählt sprachübergreifend alle Antworten des Benutzers (auch im Formentrainer), bewusst auch aus inzwischen gesperrten
  * Lektionen: Sie zeigt keine Daten einer Lektion, und ein Entzug der Freigabe soll die Serie nicht abbrechen.
  * Gibt null zurück, wenn `lessonId` nicht unter den Lektionen ist.
  */
@@ -38,7 +38,7 @@ export async function loadStats({ userId, lessonWhere, language, days, lessonId 
       where: { userId, vocab: { lesson: visible } },
       select: { vocabId: true, mode: true, correct: true, box: true, createdAt: true },
     }),
-    prisma.attempt.findMany({ where: { userId }, select: { createdAt: true } }),
+    practiceDates(userId),
   ]);
   if (lessonId && !lessons.some((l) => l.id === lessonId)) return null;
 
@@ -64,12 +64,24 @@ export async function loadStats({ userId, lessonWhere, language, days, lessonId 
   const boxes = boxHistory(scopedVocabs, scopedAttempts, days, now);
 
   return {
-    streak: computeStreak(allDates.map((a) => a.createdAt), now),
+    streak: computeStreak(allDates, now),
     totals: tally(scopedAttempts),
     recent: tally(scopedAttempts.filter((a) => berlinDayNumber(a.createdAt) >= start)),
     days: activity.map((d, i) => ({ ...d, boxes: boxes[i] })),
     lessons: lessons.map((l) => ({ id: l.id, name: l.name, textbookName: l.textbook.name, count: l._count.vocabs, ...perLesson.get(l.id)! })),
   };
+}
+
+/**
+ * Zeitpunkte aller Antworten eines Benutzers für die Lernserie: Vokabeln und Formentrainer (ALE-99), sprachübergreifend
+ * und auch aus inzwischen gesperrten Lektionen.
+ */
+export async function practiceDates(userId: string): Promise<Date[]> {
+  const [vocab, grammar] = await Promise.all([
+    prisma.attempt.findMany({ where: { userId }, select: { createdAt: true } }),
+    prisma.grammarAttempt.findMany({ where: { userId }, select: { createdAt: true } }),
+  ]);
+  return [...vocab, ...grammar].map((a) => a.createdAt);
 }
 
 /** Prüft `days` (7–365, Standard 30). */

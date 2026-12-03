@@ -22,7 +22,16 @@ Fehlerliste, Statistik und Lernserie sowie Foto- und CSV-Import.
   Tage: Trefferquote (im Zeitraum und insgesamt), geübte Vokabeln pro Tag, Verteilung auf die
   Fächer am Ende jedes Tages und eine Tabelle je Lektion (aktuelle Fächer, Antworten, Trefferquote
   über die gesamte Historie). Tage sind Kalendertage in Europe/Berlin.
-- **Lernserie:** aufeinanderfolgende Tage mit mindestens einer Antwort, über alle Sprachen. Wer heute
+- **Latein-Formentrainer** (`/grammatik`): Formen bestimmen (alle passenden Bestimmungen antippen),
+  bilden (ohne Längenzeichen) und in einer Formenkette umformen. Themen: Verbformen (Präsens Aktiv
+  der a-, e-, i-, kons. und kons. Konjugation mit i-Erweiterung), esse/posse (auch Komposita wie
+  adesse), Nominativ/Akkusativ, Dativ (a-, o- und kons. Deklination), alles gemischt. Die Formen
+  erzeugt ein Regelgenerator im Code aus den Vokabeln der freigegebenen Lektionen, keine KI. Jedes
+  Wort wird dafür klassifiziert (Tabelle `LatinLexeme`); Wörter, die sich nicht sicher bestimmen
+  lassen (z. B. kons. Deklination ohne ausgeschriebenen Genitiv), kommen nicht in Übungen. Welche
+  Wörter übersprungen werden und warum, zeigt die Lektionsverwaltung. Bei Fehlern gibt es die
+  Formentabelle des Wortes und, wenn die Antwort eine andere Form desselben Wortes ist, eine Diagnose.
+- **Lernserie:** aufeinanderfolgende Tage mit mindestens einer Antwort (Vokabeln oder Formentrainer), über alle Sprachen. Wer heute
   noch nicht geübt hat, behält die Serie bis gestern; ein ausgelassener Tag beendet sie. Die
   Startseite zeigt die aktuelle Serie, die Statistik zusätzlich die längste.
 - **Foto-Import** über die OpenAI-API (Vision, Structured Outputs). Pro Schulbuch lässt sich das
