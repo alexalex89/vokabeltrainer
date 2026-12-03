@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { canManage, decodeHeader, isAdminRole, remoteDisplayName, remoteUser, REMOTE_ROLE_HEADER } from "@/lib/auth";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { API_KEY_HEADER, canManage, decodeHeader, isAdminRole, remoteDisplayName, remoteUser, REMOTE_ROLE_HEADER } from "@/lib/auth";
 
 describe("isAdminRole", () => {
   it.each(["Admin", "admin", " Admin ", "Vokabeln, Admin", "Admin,Vokabeln"])("grants management for %j", (role) => {
@@ -16,6 +16,34 @@ describe("canManage", () => {
     expect(REMOTE_ROLE_HEADER).toBe("remote-role");
     expect(canManage(new Headers({ "Remote-Role": "Admin" }))).toBe(true);
     expect(canManage(new Headers({ "Remote-Role": "Vokabeln" }))).toBe(false);
+    expect(canManage(new Headers())).toBe(false);
+  });
+});
+
+describe("canManage with ADMIN_API_KEY", () => {
+  const KEY = "k".repeat(40);
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("grants management for the configured key in X-Api-Key", () => {
+    vi.stubEnv("ADMIN_API_KEY", KEY);
+    expect(API_KEY_HEADER).toBe("x-api-key");
+    expect(canManage(new Headers({ "X-Api-Key": KEY }))).toBe(true);
+  });
+
+  it.each([
+    ["a wrong key", KEY, "x".repeat(40)],
+    ["a key prefix", KEY, KEY.slice(0, 39)],
+    ["a longer key", KEY, `${KEY}x`],
+    ["an empty header", KEY, ""],
+    ["no configured key", "", ""],
+    ["a header without configured key", "", KEY],
+  ])("denies management for %s", (_case, configured, sent) => {
+    vi.stubEnv("ADMIN_API_KEY", configured);
+    expect(canManage(new Headers({ "X-Api-Key": sent }))).toBe(false);
+  });
+
+  it("denies management without the header", () => {
+    vi.stubEnv("ADMIN_API_KEY", KEY);
     expect(canManage(new Headers())).toBe(false);
   });
 });
