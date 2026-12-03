@@ -61,6 +61,10 @@ describe("GrammarTrainer", () => {
     expect(await screen.findByText("Leider falsch.")).toBeInTheDocument();
     expect(screen.getByText("„puellae“ ist Dat. Sg. oder Nom. Pl.")).toBeInTheDocument();
     expect(screen.getByTestId("form-table")).toHaveTextContent("puellis");
+    // Auflösung an den Chips: beide richtigen markiert, nach dem Prüfen nicht mehr umschaltbar
+    expect(screen.getByRole("button", { name: "Nom. Pl." })).toHaveTextContent("✓ Nom. Pl.");
+    fireEvent.click(screen.getByRole("button", { name: "Nom. Pl." }));
+    expect(screen.getByRole("button", { name: "Nom. Pl." })).toHaveAttribute("aria-pressed", "false");
     expect(posted[0]).toEqual({ vocabId: "v1", taskType: "identify", skillKey: "subst.dat", key: "dat.sg", answer: ["dat.sg"] });
 
     fireEvent.click(screen.getByRole("button", { name: "Weiter" }));

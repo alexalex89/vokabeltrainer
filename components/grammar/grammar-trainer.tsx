@@ -254,10 +254,17 @@ export function GrammarTrainer({ topic }: { topic: Topic }) {
                         type="button"
                         aria-pressed={on}
                         variant={on ? "default" : "outline"}
-                        disabled={!!result}
-                        className={cn("h-11 text-base", result && right && "ring-2 ring-success", result && on && !right && "ring-2 ring-destructive")}
-                        onClick={() => toggle(key)}
+                        // nach dem Prüfen nicht ausgegraut (disabled), damit die Auflösung lesbar bleibt
+                        aria-disabled={result ? true : undefined}
+                        className={cn(
+                          "h-11 text-base",
+                          result && "cursor-default",
+                          result && right && "border-2 border-success",
+                          result && on && !right && "border-2 border-destructive",
+                        )}
+                        onClick={() => !result && toggle(key)}
                       >
+                        {result && right && <span aria-hidden>✓ </span>}
                         {describe(key)}
                       </Button>
                     );
