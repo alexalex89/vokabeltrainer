@@ -73,6 +73,12 @@ describe("classifyLatin – esse und posse", () => {
     expect(classifyLatin(verb("posse", "possum"))).toEqual({ status: "ok", paradigm: "posse", stem: "", flags: [] });
     expect(classifyLatin(verb("abesse", "absum"))).toMatchObject({ paradigm: "esse", stem: "ab" });
     expect(classifyLatin(verb("prōdesse", "prōsum"))).toEqual({ status: "unsure", reason: REASONS.esseCompound });
+    expect(classifyLatin(verb("prōdesse", "prōdest"))).toEqual({ status: "unsure", reason: REASONS.esseCompound });
+  });
+  it("esse and posse with 3. P. Sg. as learning form", () => {
+    expect(classifyLatin(verb("esse", "est"))).toEqual({ status: "ok", paradigm: "esse", stem: "", flags: [] });
+    expect(classifyLatin(verb("abesse", "abest"))).toEqual({ status: "unsure", reason: REASONS.esseCompound });
+    expect(classifyLatin(verb("posse", "potest"))).toEqual({ status: "ok", paradigm: "posse", stem: "", flags: [] });
   });
 });
 

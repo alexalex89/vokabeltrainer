@@ -43,7 +43,7 @@ export const REASONS = {
   formMismatch: "Lernform passt nicht zum Infinitiv",
   konsOrKonsI: "Konsonantische Konjugation mit oder ohne i-Erweiterung? Bitte 1. P. Sg. eintragen",
   longEKons: "-ēre passt nicht zu dieser Lernform",
-  esseCompound: "Kompositum von esse mit Lautänderung",
+  esseCompound: "Kompositum von esse: bitte 1. P. Sg. eintragen bzw. Lautänderung (prōsum)",
   irregular: "Unregelmäßiges Verb (noch nicht im Formentrainer)",
   unknownVerb: "Lernform nicht erkannt",
   genusMissing: "Genus fehlt",
@@ -88,10 +88,14 @@ function classifyVerb(lemma: string, stemForms: string | null): Classification {
   const inf = plain(lemma);
   const form = plain(learning);
 
-  if (inf === "posse" && form === "possum") return ok("posse", "");
-  if (inf.endsWith("esse") && form.endsWith("sum")) {
+  // Lernform 1. P. Sg. (sum, possum) oder – wie in Wortschatz 1 – 3. P. Sg. (est, potest)
+  if (inf === "posse" && (form === "possum" || form === "potest")) return ok("posse", "");
+  if (inf.endsWith("esse") && (form.endsWith("sum") || form.endsWith("est"))) {
     const prefix = inf.slice(0, -4);
-    return form === prefix + "sum" ? ok("esse", prefix) : unsure(REASONS.esseCompound);
+    if (form === prefix + "sum") return ok("esse", prefix);
+    // An der 3. P. Sg. ist eine Lautänderung nicht erkennbar (prōdest, aber prōsum): nur esse selbst
+    if (form === "est" && prefix === "") return ok("esse", "");
+    return unsure(REASONS.esseCompound);
   }
   // īre/adīre (eō), ferre, velle …: Infinitiv, aber unregelmäßig
   if (inf === "ire" || (inf.endsWith("ire") && form.endsWith("eo")) || /(rre|lle)$/.test(inf)) return unsure(REASONS.irregular);
