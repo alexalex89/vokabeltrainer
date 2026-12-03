@@ -37,6 +37,14 @@ Fehlerliste, Statistik und Lernserie sowie Foto- und CSV-Import.
   Themen, Aufgaben, Chips, Bewertung („alle antippen“ zählt nur freigeschaltete Bestimmungen) und
   Formentabelle richten sich danach. Solange eine freigegebene Latein-Lektion keine Grammatik hat, ist
   für den Lernenden noch alles frei (Übergang). Das Benutzerdetail zeigt die freigeschaltete Grammatik.
+  **Nachschlagen** (`/grammatik/nachschlagen`, auch direkt von der Startseite): Formentabelle jedes
+  übbaren Wortes, kurze selbst formulierte Regeln mit Endungen und Fallen sowie **Mustertabellen** –
+  pro Deklination bzw. Konjugation (Neutra eigene Tabelle) ein festes Beispielwort aus dem Code
+  (`lib/latin/patterns.ts`), die Formen erzeugt der Generator, Stamm und Endung getrennt (außer
+  esse/posse). **Grammatik einer Lektion** (`/grammatik/lektion`, Startseite „Grammatik ansehen“):
+  was eine Latein-Lektion gegenüber den Lektionen davor im selben Buch neu einführt – Regeln, Mustertabellen mit
+  markierten neuen Zeilen, bis zu drei Wörter der Lektion mit Formentabelle und „Jetzt üben“ zu den
+  passenden Themen. Überall nur freigeschaltete Grammatik, auch in der API.
 - **Lernserie:** aufeinanderfolgende Tage mit mindestens einer Antwort (Vokabeln oder Formentrainer), über alle Sprachen. Wer heute
   noch nicht geübt hat, behält die Serie bis gestern; ein ausgelassener Tag beendet sie. Die
   Startseite zeigt die aktuelle Serie, die Statistik zusätzlich die längste.

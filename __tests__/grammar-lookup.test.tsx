@@ -13,6 +13,21 @@ const overview = {
     { vocabId: "v2", term: "hortus", meanings: ["Garten"], paradigm: "o-Deklination" },
   ],
   rules: [{ key: "subst.nom", title: "Nominativ (Sg. und Pl.)", rule: "Der Nominativ ist der Fall des Subjekts.", notes: ["a-Deklination: Nom. Pl. auf -ae."], traps: ["Eine Falle."] }],
+  patterns: [
+    {
+      id: "pattern:amica",
+      paradigm: "decl-a",
+      label: "a-Deklination",
+      term: "amīca",
+      meaning: "Freundin",
+      irregular: false,
+      isNew: false,
+      rows: [
+        { key: "nom.sg", stem: "amic", ending: "a", isNew: false },
+        { key: "nom.pl", stem: "amic", ending: "ae", isNew: false },
+      ],
+    },
+  ],
 };
 const detail = {
   word: { vocabId: "v1", term: "puella", meanings: ["Mädchen"], paradigm: "a-Deklination" },
@@ -59,8 +74,18 @@ describe("GrammarLookup", () => {
     expect(await screen.findByRole("list", { name: "Wörter" })).toBeInTheDocument();
   });
 
+  it("ALE-102: shows the pattern tables with stem and ending, no neu markers", async () => {
+    fetchMock.mockResolvedValue(json(overview));
+    render(<GrammarLookup />);
+    expect(await screen.findByText("Mustertabellen")).toBeInTheDocument();
+    const table = screen.getByTestId("pattern-table");
+    expect(table).toHaveTextContent("amīca – Freundin");
+    expect(within(table).getAllByRole("row")[1]).toHaveTextContent(/^Nom\.amic-aamic-ae$/);
+    expect(within(table).queryByText("neu")).not.toBeInTheDocument();
+  });
+
   it("explains when nothing is unlocked; a vanished word shows the error with a way back", async () => {
-    fetchMock.mockResolvedValue(json({ words: [], rules: [] }));
+    fetchMock.mockResolvedValue(json({ words: [], rules: [], patterns: [] }));
     const { unmount } = render(<GrammarLookup />);
     expect(await screen.findByTestId("lookup-empty")).toHaveTextContent("noch keine Grammatik");
     unmount();

@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { badRequest, serverError } from "@/lib/api";
-import { progressState, resolveLearner, visibleLessonWhere } from "@/lib/learner";
+import { LESSON_ORDER, progressState, resolveLearner, visibleLessonWhere } from "@/lib/learner";
+import { isSkillKey } from "@/lib/latin/skills";
 import { ERROR_WINDOW_DAYS, isDue, rankErrors } from "@/lib/leitner";
 import { computeStreak } from "@/lib/stats";
 import { practiceDates } from "@/lib/user-stats";
@@ -32,8 +33,8 @@ export async function GET(req: NextRequest) {
       }),
       prisma.lesson.findMany({
         where: visible,
-        orderBy: [{ textbook: { name: "asc" } }, { position: "asc" }, { createdAt: "asc" }],
-        include: { textbook: { select: { name: true } }, _count: { select: { vocabs: true } } },
+        orderBy: LESSON_ORDER,
+        include: { textbook: { select: { name: true } }, _count: { select: { vocabs: true } }, skills: { select: { skillKey: true } } },
       }),
       // Lernserie: sprachübergreifend, alle eigenen Antworten inkl. Formentrainer (auch aus inzwischen gesperrten Lektionen)
       practiceDates(userId),
@@ -48,7 +49,14 @@ export async function GET(req: NextRequest) {
       boxes,
       due: states.filter((v) => isDue(v, now)).length,
       errors: rankErrors(attempts, now, Infinity).length,
-      lessons: lessons.map((l) => ({ id: l.id, name: l.name, textbookName: l.textbook.name, count: l._count.vocabs })),
+      // ALE-102: `grammar` = Latein-Lektion mit Fertigkeiten, Einstieg „Grammatik ansehen“
+      lessons: lessons.map((l) => ({
+        id: l.id,
+        name: l.name,
+        textbookName: l.textbook.name,
+        count: l._count.vocabs,
+        grammar: language === "latein" && l.skills.some((s) => isSkillKey(s.skillKey)),
+      })),
       streak: computeStreak(allDates, now),
     });
   } catch (error) {

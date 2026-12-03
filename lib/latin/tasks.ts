@@ -101,6 +101,11 @@ export function availableTopics(unlocked: Unlocked): Topic[] {
   return TOPICS.filter((t) => isTopicAvailable(t, unlocked));
 }
 
+/** Fragt das Thema diese Form ab? Für „Jetzt üben“ auf der Lektionsseite (ALE-102); „Alles gemischt“ nie. */
+export function topicCovers(topic: Topic, paradigm: Paradigm, key: FeatureKey): boolean {
+  return topic !== "gemischt" && TOPIC_PARADIGMS[topic].includes(paradigm) && topicFeature(topic, key);
+}
+
 /** Passt die Fertigkeit zum Wort? (verb.praesens nur regelmäßige Verben, esse/posse nur diese, subst.* nur Substantive) */
 export function skillFits(skill: TopicSkill, lex: Lexeme): boolean {
   if (skill === "verb.esse-posse") return lex.paradigm === "esse" || lex.paradigm === "posse";

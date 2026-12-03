@@ -83,6 +83,9 @@ export function visibleLessonWhere(learner: Learner): Prisma.LessonWhereInput {
   };
 }
 
+/** Lektionen in der Reihenfolge der Startseite: Buch, dann Position im Buch. „Neu in Lektion X“ (ALE-102) zählt in derselben Reihenfolge. */
+export const LESSON_ORDER = [{ textbook: { name: "asc" } }, { position: "asc" }, { createdAt: "asc" }] satisfies Prisma.LessonOrderByWithRelationInput[];
+
 export interface ProgressState {
   box: number;
   lastAskedAt: Date | null;

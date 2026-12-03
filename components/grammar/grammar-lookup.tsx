@@ -7,14 +7,17 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { ErrorMessage } from "@/components/error-message";
 import { FormTable } from "@/components/grammar/grammar-trainer";
+import { PatternTables } from "@/components/grammar/pattern-table";
 import { api } from "@/lib/client";
 import { plain, type TableRow } from "@/lib/latin/forms";
 import type { LookupWord } from "@/lib/latin/grammar-api";
+import type { PatternTable as Pattern } from "@/lib/latin/patterns";
 import type { RuleView } from "@/lib/latin/rules";
 
 interface Overview {
   words: LookupWord[];
   rules: RuleView[];
+  patterns: Pattern[];
 }
 
 interface WordDetail {
@@ -88,6 +91,17 @@ export function GrammarLookup() {
               )}
             </CardContent>
           </Card>
+          {/* ALE-102: Muster an festen Beispielwörtern, nur freigeschaltete Zeilen */}
+          {overview.patterns.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Mustertabellen</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <PatternTables tables={overview.patterns} />
+              </CardContent>
+            </Card>
+          )}
           {overview.rules.length > 0 && (
             <Card>
               <CardHeader>
@@ -159,7 +173,8 @@ function WordView({ vocabId, onBack }: { vocabId: string; onBack: () => void }) 
   );
 }
 
-function Rules({ rules, collapsed = false }: { rules: RuleView[]; collapsed?: boolean }) {
+/** Regeltexte mit Endungen und Fallen; `collapsed` klappt jede Regel ein. */
+export function Rules({ rules, collapsed = false }: { rules: RuleView[]; collapsed?: boolean }) {
   return (
     <div className="space-y-3 text-sm" data-testid="rules">
       {rules.map((r) => {

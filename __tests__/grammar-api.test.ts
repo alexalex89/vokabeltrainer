@@ -21,6 +21,7 @@ import { GET as TOPICS } from "@/app/api/grammar/topics/route";
 import { GET as DUE } from "@/app/api/grammar/due/route";
 import { PUT as CONFIRM } from "@/app/api/vocabs/[id]/lexeme/route";
 import { GET as LOOKUP } from "@/app/api/grammar/lookup/route";
+import { GET as LESSON } from "@/app/api/grammar/lesson/route";
 import { ADMIN_CHANGED_REASON } from "@/lib/latin/lexemes";
 import { GET as LESSON_SKILLS } from "@/app/api/lessons/[id]/skills/route";
 import { PUT as SKILL_ON, DELETE as SKILL_OFF } from "@/app/api/lessons/[id]/skills/[skillKey]/route";
@@ -62,7 +63,16 @@ beforeEach(() => {
 });
 
 /** ALE-100: sichtbare Latein-Lektionen mit ihren Fertigkeiten (jede Liste = eine Lektion). */
-const lessonsWith = (...lists: string[][]) => mockPrisma.lesson.findMany.mockResolvedValue(lists.map((l) => ({ skills: l.map((skillKey) => ({ skillKey })) })));
+const lessonsWith = (...lists: string[][]) =>
+  mockPrisma.lesson.findMany.mockResolvedValue(
+    lists.map((l, i) => ({ id: `l${i + 1}`, name: `Lektion ${i + 1}`, textbookId: "b1", textbook: { name: "Buch" }, skills: l.map((skillKey) => ({ skillKey })) })),
+  );
+/** ALE-102: eine Abfrage für Freischaltung und „neu in Lektion X“, in der Reihenfolge der Startseite. */
+const LATIN_LESSONS_QUERY = {
+  where: visibleLatin,
+  orderBy: [{ textbook: { name: "asc" } }, { position: "asc" }, { createdAt: "asc" }],
+  select: { id: true, name: true, textbookId: true, textbook: { select: { name: true } }, skills: { select: { skillKey: true } } },
+};
 
 describe("GET /api/grammar/tasks", () => {
   it("validates the topic and needs a Pangolin user", async () => {
@@ -259,7 +269,7 @@ describe("ALE-100: Freischaltung der Grammatik", () => {
   it("reads the skills of exactly the visible Latin lessons, fresh on every request", async () => {
     mockPrisma.vocab.findMany.mockResolvedValue([puella]);
     await TASKS(makeReq("/api/grammar/tasks?topic=dativ", LEARNER));
-    expect(mockPrisma.lesson.findMany).toHaveBeenCalledWith({ where: visibleLatin, select: { skills: { select: { skillKey: true } } } });
+    expect(mockPrisma.lesson.findMany).toHaveBeenCalledWith(LATIN_LESSONS_QUERY);
     mockPrisma.vocab.findFirst.mockResolvedValue(puella);
     await answer({ vocabId: "v1", taskType: "build", skillKey: "subst.dat", key: "dat.pl", answer: "puellis" });
     expect(mockPrisma.lesson.findMany).toHaveBeenCalledTimes(2);
@@ -518,9 +528,136 @@ describe("ALE-101: GET /api/grammar/lookup (Nachschlagen)", () => {
     expect(JSON.stringify(body)).not.toMatch(/Akk\./);
   });
 
+  it("ALE-102: the overview has pattern tables, only with unlocked rows and paradigms", async () => {
+    lessonsWith(["subst.nom", "subst.dekl-a"]);
+    mockPrisma.vocab.findMany.mockResolvedValue([]);
+    const { patterns } = await (await lookup()).json();
+    expect(patterns).toEqual([
+      {
+        id: "pattern:amica",
+        paradigm: "decl-a",
+        label: "a-Deklination",
+        term: "amīca",
+        meaning: "Freundin",
+        irregular: false,
+        isNew: false,
+        rows: [
+          { key: "nom.sg", stem: "amic", ending: "a", isNew: false },
+          { key: "nom.pl", stem: "amic", ending: "ae", isNew: false },
+        ],
+      },
+    ]);
+  });
+
   it("404 for words that are not visible, not usable or of a locked word class", async () => {
     lessonsWith(["subst.nom", "subst.dekl-a"]);
     mockPrisma.vocab.findMany.mockResolvedValue([puella, ambulare, victor]);
     for (const id of ["vx", "v2", "v3"]) expect((await lookup(`?vocabId=${id}`)).status).toBe(404);
+  });
+});
+
+describe("ALE-102: GET /api/grammar/lesson (Grammatik einer Lektion)", () => {
+  const lesson = (lessonId: string, init = LEARNER) => LESSON(makeReq(`/api/grammar/lesson?lessonId=${lessonId}`, init));
+  const json = async (lessonId: string) => (await lesson(lessonId)).json();
+  const ids = (list: { id?: string; key?: string; vocabId?: string }[]) => list.map((x) => x.id ?? x.key ?? x.vocabId);
+
+  it("400 without lessonId, 403 without a Pangolin user", async () => {
+    expect((await LESSON(makeReq("/api/grammar/lesson", LEARNER))).status).toBe(400);
+    expect((await LESSON(makeReq("/api/grammar/lesson?lessonId=l1"))).status).toBe(403);
+    expect(mockPrisma.lesson.findMany).not.toHaveBeenCalled();
+  });
+
+  it("404 for lessons the user does not see or that are not Latin – one query over the visible Latin lessons", async () => {
+    lessonsWith(["subst.dat"]);
+    const res = await lesson("hidden");
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ details: expect.stringMatching(/nicht freigeschaltet/) });
+    expect(mockPrisma.lesson.findMany).toHaveBeenCalledWith(LATIN_LESSONS_QUERY);
+    expect(mockPrisma.vocab.findMany).not.toHaveBeenCalled();
+  });
+
+  it("admins see all Latin lessons", async () => {
+    lessonsWith(["subst.dat"]);
+    await lesson("l1", as("admin-a", "Admin"));
+    expect(mockPrisma.lesson.findMany.mock.calls[0][0].where).toEqual({ textbook: { language: "latein" } });
+  });
+
+  it("a lesson without skills: 200 with a hint and nothing else", async () => {
+    lessonsWith(["subst.nom-akk", "subst.dekl-a"], []);
+    expect(await json("l2")).toEqual({
+      lesson: { id: "l2", name: "Lektion 2", textbookName: "Buch" },
+      reason: "no-skills",
+      skills: [],
+      tables: [],
+      examples: [],
+      topics: [],
+    });
+  });
+
+  it("a lesson that brings nothing new: 200 with a hint, no tables, no practice", async () => {
+    // mit eigener Deklination: ohne sie brächte subst.nom per Rückfallregel alle Deklinationen neu mit
+    lessonsWith(["subst.nom-akk", "subst.dekl-a"], ["subst.nom", "subst.dekl-a"]);
+    const body = await json("l2");
+    expect(body).toMatchObject({ reason: "nothing-new", skills: [], tables: [], examples: [], topics: [] });
+    expect(mockPrisma.vocab.findMany).not.toHaveBeenCalled();
+  });
+
+  it("the dative lesson: new rule, marked rows, examples only from this lesson, practice topic Dativ", async () => {
+    lessonsWith(["subst.nom-akk", "subst.dekl-a", "subst.dekl-o", "subst.dekl-kons"], ["subst.dat"]);
+    mockPrisma.vocab.findMany.mockResolvedValue([puella, ambulare]);
+    const body = await json("l2");
+    expect(mockPrisma.vocab.findMany.mock.calls[0][0].where).toEqual({ lessonId: "l2", wordType: { in: ["verb", "noun"] } });
+    expect(body.reason).toBeNull();
+    expect(ids(body.skills)).toEqual(["subst.dat"]);
+    expect(ids(body.tables)).toEqual(["pattern:amica", "pattern:hortus", "pattern:templum", "pattern:victor", "pattern:corpus"]);
+    expect(body.tables[0].rows.filter((r: { isNew: boolean }) => r.isNew).map((r: { key: string }) => r.key)).toEqual(["dat.sg", "dat.pl"]);
+    // ambulare: Verben gesperrt, also kein Beispiel
+    expect(ids(body.examples)).toEqual(["v1"]);
+    expect(body.examples[0].table.map((r: { key: string }) => r.key)).toEqual(["nom.sg", "akk.sg", "dat.sg", "nom.pl", "akk.pl", "dat.pl"]);
+    expect(body.topics).toEqual(["dativ"]);
+  });
+
+  it("verbs earlier, then a dative lesson: no verb table, no verb example, no verb topic", async () => {
+    lessonsWith(["verb.praesens", "verb.konj-a"], ["subst.dat"]);
+    mockPrisma.vocab.findMany.mockResolvedValue([ambulare, puella]);
+    const body = await json("l2");
+    expect(body.tables.every((t: { paradigm: string }) => t.paradigm.startsWith("decl-"))).toBe(true);
+    expect(ids(body.examples)).toEqual(["v1"]);
+    expect(body.topics).toEqual(["dativ"]);
+  });
+
+  it("a lesson whose earlier lesson has no skills: the skill-less lesson does not count as everything", async () => {
+    lessonsWith([], ["verb.esse-posse"]);
+    const body = await json("l2");
+    expect(body.reason).toBeNull();
+    expect(ids(body.skills)).toEqual(["verb.esse-posse"]);
+    // Übergang für den Lernenden: alles frei – die Lektionsseite zeigt trotzdem nur, was L2 neu bringt
+    expect(ids(body.tables)).toEqual(["pattern:esse", "pattern:posse"]);
+    expect(body.topics).toEqual(["esse-posse"]);
+  });
+
+  it("earlier means earlier in the same textbook: the first lesson of a second book is not nothing-new", async () => {
+    mockPrisma.lesson.findMany.mockResolvedValue([
+      { id: "a1", name: "Lektion 1", textbookId: "bA", textbook: { name: "Buch A" }, skills: [{ skillKey: "subst.nom-akk" }, { skillKey: "subst.dekl-a" }] },
+      { id: "b1", name: "Lektion 1", textbookId: "bB", textbook: { name: "Buch B" }, skills: [{ skillKey: "subst.nom-akk" }, { skillKey: "subst.dekl-a" }] },
+    ]);
+    mockPrisma.vocab.findMany.mockResolvedValue([]);
+    const body = await json("b1");
+    expect(body.reason).toBeNull();
+    expect(body.lesson).toEqual({ id: "b1", name: "Lektion 1", textbookName: "Buch B" });
+    expect(ids(body.skills)).toEqual(["subst.nom", "subst.akk", "subst.dekl-a"]);
+    expect(body.tables[0].isNew).toBe(true);
+  });
+
+  it("locked grammar does not leak: only a-declension and nominative unlocked", async () => {
+    lessonsWith(["subst.nom", "subst.dekl-a"]);
+    mockPrisma.vocab.findMany.mockResolvedValue([puella, ambulare, word("v5", "hortus", { genus: "m", genitive: "hortī" })]);
+    const body = await json("l1");
+    expect(ids(body.tables)).toEqual(["pattern:amica"]);
+    expect(ids(body.examples)).toEqual(["v1"]);
+    const text = JSON.stringify(body);
+    expect(text).not.toMatch(/dat\.|akk\.|Dat\.|Akk\./);
+    expect(text).not.toMatch(/o-Deklination|konsonantische|Konjugation|esse/);
+    expect(body.topics).toEqual(["nom-akk"]);
   });
 });

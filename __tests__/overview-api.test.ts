@@ -50,7 +50,7 @@ describe("GET /api/overview", () => {
     // sprachübergreifend: heute und gestern geübt
     const allDates = [{ createdAt: new Date(now - 1000) }, { createdAt: new Date(now - 24 * 3600 * 1000) }];
     mockPrisma.attempt.findMany.mockImplementation((args: { where: { vocab?: unknown } }) => Promise.resolve(args.where.vocab ? languageAttempts : allDates));
-    mockPrisma.lesson.findMany.mockResolvedValue([{ id: "l1", name: "Lektion 1", textbook: { name: "Buch" }, _count: { vocabs: 4 } }]);
+    mockPrisma.lesson.findMany.mockResolvedValue([{ id: "l1", name: "Lektion 1", textbook: { name: "Buch" }, _count: { vocabs: 4 }, skills: [] }]);
 
     const body = await (await GET(makeReq("/api/overview?language=latein", as("user-a")))).json();
     expect(body).toEqual({
@@ -58,7 +58,7 @@ describe("GET /api/overview", () => {
       boxes: [2, 0, 1, 0, 1],
       due: 3,
       errors: 1,
-      lessons: [{ id: "l1", name: "Lektion 1", textbookName: "Buch", count: 4 }],
+      lessons: [{ id: "l1", name: "Lektion 1", textbookName: "Buch", count: 4, grammar: false }],
       streak: { current: 2, longest: 2, practicedToday: true },
     });
     // eigene Daten, nur sichtbare Lektionen (ALE-91)
@@ -67,6 +67,21 @@ describe("GET /api/overview", () => {
     expect(mockPrisma.attempt.findMany.mock.calls[0][0].where).toMatchObject({ userId: "u1", vocab: { lesson: visible } });
     expect(mockPrisma.vocab.findMany.mock.calls[0][0].where).toEqual({ lesson: visible });
     expect(mockPrisma.lesson.findMany.mock.calls[0][0].where).toEqual(visible);
+  });
+
+  it.each([
+    ["latein", [{ skillKey: "subst.dat" }], true],
+    ["latein", [{ skillKey: "unbekannt" }], false],
+    ["latein", [], false],
+    ["englisch", [{ skillKey: "subst.dat" }], false],
+    ["franzoesisch", [], false],
+  ])("ALE-102: grammar flag of a %s lesson with skills %j is %s", async (language, skills, grammar) => {
+    mockPrisma.vocab.findMany.mockResolvedValue([]);
+    mockPrisma.attempt.findMany.mockResolvedValue([]);
+    mockPrisma.lesson.findMany.mockResolvedValue([{ id: "l1", name: "Lektion 1", textbook: { name: "Buch" }, _count: { vocabs: 0 }, skills }]);
+    const body = await (await GET(makeReq(`/api/overview?language=${language}`, as("user-a")))).json();
+    expect(body.lessons).toEqual([{ id: "l1", name: "Lektion 1", textbookName: "Buch", count: 0, grammar }]);
+    expect(mockPrisma.lesson.findMany.mock.calls[0][0].include.skills).toEqual({ select: { skillKey: true } });
   });
 
   it("ALE-99: the streak also counts form-trainer answers, by Berlin calendar day", async () => {
