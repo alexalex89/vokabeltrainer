@@ -196,7 +196,7 @@ export function lookupOverview(entries: readonly TaskEntry[], unlocked: Unlocked
     .filter((e) => knownKeys(e.lexeme, unlocked).length > 0)
     .map((e) => ({ vocabId: e.word.vocabId, term: e.word.term, meanings: e.word.meanings, paradigm: PARADIGM_LABELS[e.lexeme.paradigm] }));
   const skills = LEITNER_SKILL_KEYS.filter((k) => leitnerSkillUnlocked(k, unlocked));
-  return { words, rules: rulesFor(skills, unlocked.features) };
+  return { words, rules: rulesFor(skills, unlocked) };
 }
 
 /**
@@ -212,6 +212,6 @@ export function lookupWord(entries: readonly TaskEntry[], unlocked: Unlocked, vo
   return {
     word: { ...word, paradigm: PARADIGM_LABELS[lexeme.paradigm] },
     table: formTable(lexeme, featuresFor(lexeme, unlocked)),
-    rules: rulesFor(unlockedSkillsFor(lexeme, keys, unlocked), unlocked.features),
+    rules: rulesFor(unlockedSkillsFor(lexeme, keys, unlocked), unlocked),
   };
 }

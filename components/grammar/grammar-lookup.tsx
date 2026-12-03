@@ -166,6 +166,13 @@ function Rules({ rules, collapsed = false }: { rules: RuleView[]; collapsed?: bo
         const body = (
           <>
             <p>{r.rule}</p>
+            {r.notes.length > 0 && (
+              <ul className="list-disc space-y-1 pl-5">
+                {r.notes.map((n) => (
+                  <li key={n}>{n}</li>
+                ))}
+              </ul>
+            )}
             {r.traps.length > 0 && (
               <ul className="list-disc space-y-1 pl-5">
                 {r.traps.map((t) => (

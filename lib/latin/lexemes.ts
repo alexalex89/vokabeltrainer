@@ -105,6 +105,7 @@ export async function confirmLexeme(vocabId: string, input: LexemeConfirmation):
     return { status: "invalid", error: "Das Paradigma passt nicht zur Wortart." };
   }
   if (flags.length && !isNounParadigm(paradigm)) return { status: "invalid", error: "Neutrum und nur Plural gibt es nur bei Substantiven." };
+  if (flags.includes("neuter") && paradigm === "decl-a") return { status: "invalid", error: "Die a-Deklination hat keine Neutra." };
 
   let stem = paradigm === "posse" ? "" : input.stem !== undefined ? plain(input.stem) : suggestStem(vocab, paradigm, flags);
   if (stem === null) return { status: "invalid", error: "Bitte den Stamm angeben." };

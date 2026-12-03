@@ -73,6 +73,7 @@ export function GrammarSkipList({ lessonId, version }: { lessonId: string; versi
                   <ConfirmForm
                     word={w}
                     onCancel={() => setOpen(null)}
+                    onStale={() => setReload((r) => r + 1)}
                     onDone={() => {
                       setOpen(null);
                       setReload((r) => r + 1);
@@ -89,7 +90,7 @@ export function GrammarSkipList({ lessonId, version }: { lessonId: string; versi
 }
 
 /** Paradigma (nach Wortart), Stamm (vorbelegt mit dem Vorschlag) und bei Substantiven Neutrum/nur Plural, mit Formen-Vorschau. */
-function ConfirmForm({ word, onCancel, onDone }: { word: SkippedWord; onCancel: () => void; onDone: () => void }) {
+function ConfirmForm({ word, onCancel, onDone, onStale }: { word: SkippedWord; onCancel: () => void; onDone: () => void; onStale: () => void }) {
   const isVerb = word.wordType === "verb";
   const paradigms: readonly Paradigm[] = isVerb ? VERB_PARADIGMS : NOUN_PARADIGMS;
   const [paradigm, setParadigm] = useState<Paradigm | "">("");
@@ -100,7 +101,9 @@ function ConfirmForm({ word, onCancel, onDone }: { word: SkippedWord; onCancel: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const flags: Flag[] = isVerb ? [] : [...(neuter ? (["neuter"] as const) : []), ...(pluralOnly ? (["pluralOnly"] as const) : [])];
+  // Die a-Deklination hat keine Neutra: dort wird Neutrum weder angeboten noch gesendet
+  const neuterPossible = !isVerb && paradigm !== "decl-a";
+  const flags: Flag[] = isVerb ? [] : [...(neuter && neuterPossible ? (["neuter"] as const) : []), ...(pluralOnly ? (["pluralOnly"] as const) : [])];
   const suggestion = paradigm ? suggestStem({ term: word.term, stemForms: word.stemForms, genitive: word.genitive, genus: word.genus, wordType: word.wordType }, paradigm, flags) : null;
   const stem = paradigm === "posse" ? "" : (stemInput ?? suggestion ?? "");
   const needsStem = paradigm !== "esse" && paradigm !== "posse";
@@ -115,6 +118,9 @@ function ConfirmForm({ word, onCancel, onDone }: { word: SkippedWord; onCancel: 
       onDone();
     } catch (e) {
       setError((e as Error).message);
+      // z. B. 409, weil das Wort inzwischen nicht mehr unsicher ist: Liste aktualisieren. Ist es noch unsicher, bleiben
+      // Formular und Meldung stehen; sonst verschwindet es aus der Liste.
+      onStale();
     } finally {
       setBusy(false);
     }
@@ -123,7 +129,11 @@ function ConfirmForm({ word, onCancel, onDone }: { word: SkippedWord; onCancel: 
   return (
     <div className="space-y-3 rounded-md border p-3" data-testid="confirm-form">
       <div className="flex flex-wrap items-center gap-2">
-        <select aria-label="Paradigma" className={selectClass} value={paradigm} onChange={(e) => setParadigm(e.target.value as Paradigm | "")}>
+        <select aria-label="Paradigma" className={selectClass} value={paradigm} onChange={(e) => {
+            setParadigm(e.target.value as Paradigm | "");
+            // Neues Paradigma: wieder dessen Vorschlag zeigen
+            setStemInput(null);
+          }}>
           <option value="">Paradigma wählen …</option>
           {paradigms.map((p) => (
             <option key={p} value={p}>
@@ -147,10 +157,12 @@ function ConfirmForm({ word, onCancel, onDone }: { word: SkippedWord; onCancel: 
       </div>
       {!isVerb && (
         <div className="flex flex-wrap gap-4">
-          <label className="flex min-h-11 cursor-pointer items-center gap-2 md:min-h-8">
-            <input type="checkbox" className="size-5" checked={neuter} onChange={(e) => setNeuter(e.target.checked)} />
-            Neutrum
-          </label>
+          {neuterPossible && (
+            <label className="flex min-h-11 cursor-pointer items-center gap-2 md:min-h-8">
+              <input type="checkbox" className="size-5" checked={neuter} onChange={(e) => setNeuter(e.target.checked)} />
+              Neutrum
+            </label>
+          )}
           <label className="flex min-h-11 cursor-pointer items-center gap-2 md:min-h-8">
             <input type="checkbox" className="size-5" checked={pluralOnly} onChange={(e) => setPluralOnly(e.target.checked)} />
             nur Plural

@@ -463,6 +463,8 @@ describe("ALE-101: PUT /api/vocabs/[id]/lexeme (Admin bestätigt ein unsicheres 
     mockPrisma.vocab.findUnique.mockResolvedValue(latinVocab(rex));
     expect((await confirm("v7", { paradigm: "conj-a", stem: "reg" })).status).toBe(400);
     expect((await confirm("v7", { paradigm: "decl-kons", stem: "re g" })).status).toBe(400);
+    mockPrisma.vocab.findUnique.mockResolvedValue(latinVocab(word("v12", "mare", { genus: "n" })));
+    expect((await confirm("v12", { paradigm: "decl-a", stem: "mar", flags: ["neuter"] })).status).toBe(400);
     mockPrisma.vocab.findUnique.mockResolvedValue(latinVocab(word("v10", "currere", { wordType: "verb", stemForms: "currit" })));
     expect((await confirm("v10", { paradigm: "decl-a", stem: "curr" })).status).toBe(400);
     expect((await confirm("v10", { paradigm: "conj-kons", stem: "curr", flags: ["neuter"] })).status).toBe(400);

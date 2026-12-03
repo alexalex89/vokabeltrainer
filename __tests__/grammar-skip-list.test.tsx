@@ -58,11 +58,9 @@ describe("GrammarSkipList", () => {
     expect(JSON.parse(String(fetchMock.mock.calls[1][1].body))).toEqual({ paradigm: "decl-a", stem: "therm", flags: ["pluralOnly"] });
   });
 
-  it("ALE-101: verbs offer conjugations, an own stem overrides the suggestion, errors stay visible", async () => {
+  it("ALE-101: verbs offer conjugations, an own stem overrides the suggestion until the paradigm changes", async () => {
     const legere = { id: "l", term: "legere", status: "unsure", reason: "Konsonantische Konjugation mit oder ohne i-Erweiterung?", wordType: "verb", genus: null, genitive: null, stemForms: "legit" };
-    fetchMock
-      .mockResolvedValueOnce(json({ applicable: true, usable: 0, other: 0, skipped: [legere] }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ error: "Conflict", details: "Das Wort ist nicht (mehr) unsicher." }), { status: 409, headers: { "Content-Type": "application/json" } }));
+    fetchMock.mockResolvedValueOnce(json({ applicable: true, usable: 0, other: 0, skipped: [legere] }));
     render(<GrammarSkipList lessonId="l1" version={1} />);
     fireEvent.click(await screen.findByRole("button", { name: "Bestätigen" }));
     const form = screen.getByTestId("confirm-form");
@@ -71,11 +69,44 @@ describe("GrammarSkipList", () => {
     expect(within(form).getByLabelText("Stamm")).toHaveValue("leg");
     fireEvent.change(within(form).getByLabelText("Stamm"), { target: { value: "reg" } });
     expect(within(form).getByTestId("form-table")).toHaveTextContent("regunt");
-    fireEvent.click(within(form).getByRole("button", { name: "Speichern" }));
-    expect(JSON.parse(String(fetchMock.mock.calls[1][1].body))).toEqual({ paradigm: "conj-kons", stem: "reg", flags: [] });
-    expect(await within(form).findByText(/nicht \(mehr\) unsicher/)).toBeInTheDocument();
+    fireEvent.change(within(form).getByLabelText("Paradigma"), { target: { value: "conj-kons-i" } });
+    expect(within(form).getByLabelText("Stamm")).toHaveValue("leg");
     fireEvent.click(within(form).getByRole("button", { name: "Abbrechen" }));
     expect(screen.queryByTestId("confirm-form")).not.toBeInTheDocument();
+  });
+
+  it("ALE-101: a failed save keeps the message and reloads the list (409: the word is no longer unsure)", async () => {
+    const legere = { id: "l", term: "legere", status: "unsure", reason: "x", wordType: "verb", genus: null, genitive: null, stemForms: "legit" };
+    const report = json({ applicable: true, usable: 0, other: 0, skipped: [legere] });
+    fetchMock
+      .mockResolvedValueOnce(report)
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: "Conflict", details: "Das Wort ist nicht (mehr) unsicher." }), { status: 409, headers: { "Content-Type": "application/json" } }))
+      .mockResolvedValueOnce(json({ applicable: true, usable: 0, other: 0, skipped: [legere] }));
+    render(<GrammarSkipList lessonId="l1" version={1} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Bestätigen" }));
+    const form = screen.getByTestId("confirm-form");
+    fireEvent.change(within(form).getByLabelText("Paradigma"), { target: { value: "conj-kons" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Speichern" }));
+    expect(await within(form).findByText(/nicht \(mehr\) unsicher/)).toBeInTheDocument();
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1].body))).toEqual({ paradigm: "conj-kons", stem: "leg", flags: [] });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(fetchMock.mock.calls[2][0]).toBe("/api/lessons/l1/grammar");
+  });
+
+  it("ALE-101: no Neutrum for the a-declension (a neuter noun's default is not sent)", async () => {
+    const mare = { id: "m", term: "mare", status: "unsure", reason: "x", wordType: "noun", genus: "n", genitive: null, stemForms: null };
+    fetchMock.mockResolvedValueOnce(json({ applicable: true, usable: 0, other: 0, skipped: [mare] })).mockResolvedValue(json({ applicable: true, usable: 1, other: 0, skipped: [] }));
+    render(<GrammarSkipList lessonId="l1" version={1} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Bestätigen" }));
+    const form = screen.getByTestId("confirm-form");
+    fireEvent.change(within(form).getByLabelText("Paradigma"), { target: { value: "decl-kons" } });
+    expect(within(form).getByLabelText("Neutrum")).toBeChecked();
+    fireEvent.change(within(form).getByLabelText("Paradigma"), { target: { value: "decl-a" } });
+    expect(within(form).queryByLabelText("Neutrum")).not.toBeInTheDocument();
+    fireEvent.change(within(form).getByLabelText("Stamm"), { target: { value: "mar" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Speichern" }));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1].body))).toEqual({ paradigm: "decl-a", stem: "mar", flags: [] });
   });
 
   it("renders nothing for other languages", async () => {

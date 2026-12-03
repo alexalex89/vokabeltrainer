@@ -12,7 +12,7 @@ const overview = {
     { vocabId: "v1", term: "puella", meanings: ["Mädchen"], paradigm: "a-Deklination" },
     { vocabId: "v2", term: "hortus", meanings: ["Garten"], paradigm: "o-Deklination" },
   ],
-  rules: [{ key: "subst.nom", title: "Nominativ (Sg. und Pl.)", rule: "Der Nominativ ist der Fall des Subjekts.", traps: ["Eine Falle."] }],
+  rules: [{ key: "subst.nom", title: "Nominativ (Sg. und Pl.)", rule: "Der Nominativ ist der Fall des Subjekts.", notes: ["a-Deklination: Nom. Pl. auf -ae."], traps: ["Eine Falle."] }],
 };
 const detail = {
   word: { vocabId: "v1", term: "puella", meanings: ["Mädchen"], paradigm: "a-Deklination" },
@@ -20,7 +20,7 @@ const detail = {
     { key: "nom.sg", label: "Nom. Sg.", form: "puella" },
     { key: "nom.pl", label: "Nom. Pl.", form: "puellae" },
   ],
-  rules: [{ key: "subst.dekl-a", title: "a-Deklination", rule: "Wörter der a-Deklination enden auf -a.", traps: [] }],
+  rules: [{ key: "subst.dekl-a", title: "a-Deklination", rule: "Wörter der a-Deklination enden auf -a.", notes: [], traps: [] }],
 };
 
 describe("GrammarLookup", () => {
@@ -42,6 +42,7 @@ describe("GrammarLookup", () => {
     fireEvent.change(screen.getByLabelText("Wort suchen"), { target: { value: "puēl" } });
     expect(within(screen.getByRole("list", { name: "Wörter" })).getAllByRole("button")).toHaveLength(1);
     expect(screen.getByTestId("rules")).toHaveTextContent("Nominativ (Sg. und Pl.)");
+    expect(screen.getByTestId("rules")).toHaveTextContent("a-Deklination: Nom. Pl. auf -ae.");
     expect(screen.getByTestId("rules")).toHaveTextContent("Achtung: Eine Falle.");
   });
 
