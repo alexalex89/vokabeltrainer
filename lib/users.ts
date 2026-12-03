@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { LEGACY_USER_ID, progressState } from "@/lib/learner";
 import { isDue } from "@/lib/leitner";
 import { defaultVisible, isLessonVisible, parseLanguages, type VisibilityContext } from "@/lib/visibility";
-import { SKILL_KEYS, skillLabel, unlockedFrom } from "@/lib/latin/skills";
+import { SKILL_KEYS, isSkillKey, skillLabel, unlockedFrom } from "@/lib/latin/skills";
 
 /**
  * Benutzerverwaltung (ALE-91, nur Admin). Die App kennt nur Benutzer, die den Trainer schon aufgerufen haben,
@@ -181,7 +181,7 @@ export async function userDetail(id: string) {
       /** Übergang: alles frei, weil eine sichtbare Latein-Lektion (oder keine) ohne Fertigkeit ist. */
       all: unlocked.all,
       /** Sichtbare Latein-Lektionen ohne Fertigkeit (Grund für `all`). */
-      unassigned: visibleLatin.filter((l) => l.skills.length === 0).map((l) => l.name),
+      unassigned: visibleLatin.filter((l) => !l.skills.some((s) => isSkillKey(s.skillKey))).map((l) => l.name),
       skills: SKILL_KEYS.filter((k) => unlocked.skills.has(k)).map((key) => ({ key, label: skillLabel(key) })),
     },
     textbooks: textbooks.map((t) => ({

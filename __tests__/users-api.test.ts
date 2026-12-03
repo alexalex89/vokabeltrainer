@@ -153,6 +153,10 @@ describe("GET /api/users/[id]", () => {
     // ALE-100: sichtbar sind l1 und l2 (l3 erzwungen gesperrt), beide ohne Grammatik → Übergang
     expect(body.grammar).toMatchObject({ all: true, unassigned: ["l1", "l2"] });
 
+    // eine Lektion nur mit unbekanntem (z. B. entferntem) Schlüssel zählt als ohne Grammatik – wie in unlockedFrom
+    mockPrisma.textbook.findMany.mockResolvedValue([{ id: "t", name: "Buch", language: "latein", lessons: [l("l1", true, [], ["subst.gen"]), l("l2", false, [], ["subst.dat"])] }]);
+    expect((await (await DETAIL(makeReq("/x"), params({ id: "u1" }))).json()).grammar).toMatchObject({ all: true, unassigned: ["l1"] });
+
     // Grammatik nur aus sichtbaren Latein-Lektionen: l3 (gesperrt, Dativ) zählt nicht, Englisch nicht
     mockPrisma.textbook.findMany.mockResolvedValue([
       { id: "t", name: "Buch", language: "latein", lessons: [l("l1", true, [], ["subst.nom-akk"]), l("l2", false, [], ["verb.3p"]), l("l3", false, ["ka"], ["subst.dat"])] },

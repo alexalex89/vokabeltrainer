@@ -50,8 +50,9 @@ export function LessonSkills({ lessonId }: { lessonId: string }) {
         <p className="text-muted-foreground">
           Hake an, welche Grammatik diese Lektion einführt. Mit der Freigabe der Lektion wird sie freigeschaltet. Solange eine freigegebene Latein-Lektion keine
           Grammatik hat, ist für ihre Lernenden noch alles frei – ordne deshalb jeder Lektion ihre Grammatik zu, bei Lektionen ohne neue Grammatik eine schon
-          eingeführte. Ein Kasus gilt für alle freien Deklinationen, eine Person für alle freien Konjugationen; ist keine Deklination bzw. Konjugation angehakt,
-          gelten alle.
+          eingeführte. Ein Kasus gilt für alle freien Deklinationen, eine Person für alle freien Konjugationen. Hakst du in einer Lektion einen Kasus ohne
+          Deklination (bzw. eine Person ohne Konjugation) an, bringt diese Lektion alle Deklinationen (bzw. Konjugationen) mit – zum Einschränken hier
+          auch die Deklinationen anhaken.
         </p>
         {error && <p className="text-destructive">{error}</p>}
         {SKILL_GROUPS.map((group) => (

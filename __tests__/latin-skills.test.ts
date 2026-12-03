@@ -37,7 +37,7 @@ describe("unlockedFrom – Übergang", () => {
 
 describe("unlockedFrom – streng", () => {
   it("is the union of all lessons", () => {
-    const u = lessons(["subst.nom", "subst.dekl-a"], ["subst.akk"]);
+    const u = lessons(["subst.nom", "subst.dekl-a"], ["subst.akk", "subst.dekl-a"]);
     expect(u.all).toBe(false);
     expect([...u.skills].sort()).toEqual(["subst.akk", "subst.dekl-a", "subst.nom"]);
     expect([...u.features].sort()).toEqual(["akk.pl", "akk.sg", "nom.pl", "nom.sg"]);
@@ -48,6 +48,25 @@ describe("unlockedFrom – streng", () => {
     expect([...lessons(["verb.3p"]).paradigms].sort()).toEqual(["conj-a", "conj-e", "conj-i", "conj-kons", "conj-kons-i"]);
     expect([...lessons(["verb.3p", "verb.konj-e"]).paradigms]).toEqual(["conj-e"]);
   });
+  it("Rückfall per lesson: another released lesson never locks anything (monotonic)", () => {
+    const l1 = ["subst.nom-akk"];
+    const l2 = ["subst.dat", "subst.dekl-a"];
+    expect([...lessons(l1).paradigms].sort()).toEqual(["decl-a", "decl-kons", "decl-o"]);
+    expect([...lessons(l1, l2).paradigms].sort()).toEqual(["decl-a", "decl-kons", "decl-o"]);
+    expect([...lessons(["verb.3p"], ["verb.1-2p", "verb.konj-a"]).paradigms].sort()).toEqual(["conj-a", "conj-e", "conj-i", "conj-kons", "conj-kons-i"]);
+    // mit Deklination in derselben Lektion bleibt es eingeschränkt
+    expect([...lessons(["subst.nom-akk", "subst.dekl-a"], ["subst.dat", "subst.dekl-o"]).paradigms].sort()).toEqual(["decl-a", "decl-o"]);
+    // Teilmenge der Lektionen → Teilmenge der Freischaltung
+    const sets = [["subst.nom", "subst.dekl-a"], ["subst.akk"], ["subst.dekl-kons"], ["verb.esse-posse"], ["verb.3p", "verb.konj-e"]];
+    for (let mask = 1; mask < 1 << sets.length; mask++) {
+      const some = sets.filter((_, i) => mask & (1 << i));
+      const all = lessons(...sets);
+      const part = lessons(...some);
+      for (const p of part.paradigms) expect(all.paradigms.has(p)).toBe(true);
+      for (const f of part.features) expect(all.features.has(f)).toBe(true);
+    }
+  });
+
   it("no Rückfall without features: a declension alone gives no noun topic", () => {
     expect([...lessons(["subst.dekl-a"]).paradigms]).toEqual(["decl-a"]);
     expect(availableTopics(lessons(["subst.dekl-a"]))).toEqual([]);

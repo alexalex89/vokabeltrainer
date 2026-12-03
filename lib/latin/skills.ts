@@ -89,9 +89,10 @@ export const ALL_UNLOCKED: Unlocked = {
 /**
  * Freischaltung aus den für den Lernenden sichtbaren Latein-Lektionen mit ihren Fertigkeiten.
  * 1. Übergang: Hat eine dieser Lektionen keine (bekannte) Fertigkeit oder gibt es keine, ist alles frei.
- * 2. Sonst Vereinigung der Merkmale und Wortarten.
- * 3. Rückfall je Gruppe: Ist ein Kasus frei, aber keine Deklination, gelten alle Deklinationen; ist eine Person
- *    frei, aber keine Konjugation, alle regelmäßigen Konjugationen. So schaltet jeder Themen-Schlüssel sein Thema allein frei.
+ * 2. Sonst Vereinigung der Merkmale und Wortarten über alle Lektionen.
+ * 3. Rückfall je Lektion und Gruppe: Führt eine Lektion einen Kasus ein, aber keine Deklination, bringt sie alle
+ *    Deklinationen mit; eine Person ohne Konjugation alle regelmäßigen Konjugationen. So schaltet jeder
+ *    Themen-Schlüssel sein Thema allein frei, und eine weitere freigegebene Lektion sperrt nie etwas (monoton).
  * 4. Merkmale gelten für alle freien Wortarten (Kreuzprodukt).
  * 5. esse/posse: nur über `verb.esse-posse`, dann immer mit allen sechs Personen (`featuresForParadigm`).
  */
@@ -102,15 +103,18 @@ export function unlockedFrom(lessons: readonly { skills: readonly string[] }[]):
   const skills = new Set<SkillKey>(perLesson.flat());
   const features = new Set<FeatureKey>();
   const paradigms = new Set<Paradigm>();
-  for (const key of skills) {
-    const s = BY_KEY.get(key)!;
-    s.features.forEach((f) => features.add(f));
-    s.paradigms.forEach((p) => paradigms.add(p));
+  for (const lesson of perLesson) {
+    const own = lesson.map((key) => BY_KEY.get(key)!);
+    const ownFeatures = own.flatMap((s) => s.features);
+    const ownParadigms = own.flatMap((s) => s.paradigms);
+    ownFeatures.forEach((f) => features.add(f));
+    ownParadigms.forEach((p) => paradigms.add(p));
+    const fallback = (keys: readonly FeatureKey[], group: readonly Paradigm[]) => {
+      if (keys.some((k) => ownFeatures.includes(k)) && !group.some((p) => ownParadigms.includes(p))) group.forEach((p) => paradigms.add(p));
+    };
+    fallback(NOUN_KEYS, NOUN_PARADIGMS);
+    fallback(VERB_KEYS, REGULAR_VERB_PARADIGMS);
   }
-  const anyFeature = (keys: readonly FeatureKey[]) => keys.some((k) => features.has(k));
-  const anyParadigm = (list: readonly Paradigm[]) => list.some((p) => paradigms.has(p));
-  if (anyFeature(NOUN_KEYS) && !anyParadigm(NOUN_PARADIGMS)) NOUN_PARADIGMS.forEach((p) => paradigms.add(p));
-  if (anyFeature(VERB_KEYS) && !anyParadigm(REGULAR_VERB_PARADIGMS)) REGULAR_VERB_PARADIGMS.forEach((p) => paradigms.add(p));
   return { all: false, skills, features, paradigms };
 }
 
