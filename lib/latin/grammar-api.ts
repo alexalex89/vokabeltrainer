@@ -1,9 +1,11 @@
 import { prisma } from "@/lib/prisma";
-import { visibleLessonWhere, type Learner } from "@/lib/learner";
+import type { Prisma } from "@/prisma/generated/prisma/client/client";
+import { LESSON_ORDER, visibleLessonWhere, type Learner } from "@/lib/learner";
 import { syncLexemes, toLexeme, type LexemeConfirmation } from "@/lib/latin/lexemes";
-import { FLAGS, NOUN_PARADIGMS, PARADIGM_LABELS, VERB_PARADIGMS, formTable, isNounKey, isVerbKey, isVerbParadigm, type FeatureKey, type Flag, type Lexeme, type Paradigm } from "@/lib/latin/forms";
-import { isFeatureKey, isTaskType, isTopicAvailable, isTopicSkill, knownKeys, skillFits, topicOfSkill, validKeys, type TaskEntry, type TaskType, type TopicSkill } from "@/lib/latin/tasks";
-import { LEITNER_SKILL_KEYS, SKILL_KEYS, featuresFor, leitnerSkillUnlocked, unlockedFrom, unlockedSkillsFor, type SkillKey, type Unlocked } from "@/lib/latin/skills";
+import { FLAGS, NOUN_PARADIGMS, PARADIGM_LABELS, VERB_PARADIGMS, formTable, isNounKey, isVerbKey, isVerbParadigm, type FeatureKey, type Flag, type Lexeme, type Paradigm, type TableRow } from "@/lib/latin/forms";
+import { availableTopics, isFeatureKey, isTaskType, isTopicAvailable, isTopicSkill, knownKeys, skillFits, topicCovers, topicOfSkill, validKeys, type TaskEntry, type TaskType, type Topic, type TopicSkill } from "@/lib/latin/tasks";
+import { LEITNER_SKILL_KEYS, SKILL_KEYS, featuresFor, isSkillKey, leitnerSkillUnlocked, unlockedFrom, unlockedSkillsFor, type SkillKey, type Unlocked } from "@/lib/latin/skills";
+import { lessonNews, lessonPatternTables, patternTables, type LessonNews, type PatternTable } from "@/lib/latin/patterns";
 import { rulesFor, type RuleView } from "@/lib/latin/rules";
 import { splitMeanings } from "@/lib/vocab-input";
 import { progressKey, type ProgressRow } from "@/lib/latin/due";
@@ -19,8 +21,13 @@ function latinLessons(learner: Learner) {
 
 /** Übbare Wörter (Status ok) aus den sichtbaren Latein-Lektionen. */
 export async function loadEntries(learner: Learner): Promise<TaskEntry[]> {
+  return entriesWhere({ lesson: latinLessons(learner) });
+}
+
+/** Übbare Wörter einer Lektionsauswahl, frisch klassifiziert. */
+async function entriesWhere(where: Prisma.VocabWhereInput): Promise<TaskEntry[]> {
   const vocabs = await prisma.vocab.findMany({
-    where: { lesson: latinLessons(learner), wordType: { in: ["verb", "noun"] } },
+    where: { ...where, wordType: { in: ["verb", "noun"] } },
     select: VOCAB_SELECT,
     orderBy: [{ position: "asc" }, { createdAt: "asc" }],
   });
@@ -38,8 +45,24 @@ export async function loadEntries(learner: Learner): Promise<TaskEntry[]> {
  * wie `loadEntries`. Wird bei jeder Anfrage neu ermittelt, nie vom Client übernommen.
  */
 export async function loadUnlocked(learner: Learner): Promise<Unlocked> {
-  const lessons = await prisma.lesson.findMany({ where: latinLessons(learner), select: { skills: { select: { skillKey: true } } } });
-  return unlockedFrom(lessons.map((l) => ({ skills: l.skills.map((s) => s.skillKey) })));
+  return unlockedFrom(await loadLatinLessons(learner));
+}
+
+interface LatinLesson {
+  id: string;
+  name: string;
+  textbookName: string;
+  skills: string[];
+}
+
+/** Sichtbare Latein-Lektionen mit ihren Fertigkeiten, in der Reihenfolge der Startseite (ALE-102: „neu in Lektion X“). */
+async function loadLatinLessons(learner: Learner): Promise<LatinLesson[]> {
+  const lessons = await prisma.lesson.findMany({
+    where: latinLessons(learner),
+    orderBy: LESSON_ORDER,
+    select: { id: true, name: true, textbook: { select: { name: true } }, skills: { select: { skillKey: true } } },
+  });
+  return lessons.map((l) => ({ id: l.id, name: l.name, textbookName: l.textbook.name, skills: l.skills.map((s) => s.skillKey) }));
 }
 
 /** Lernstand pro Fertigkeit und Modus (ALE-101) als Map `progressKey(skill, mode)` → Zustand. */
@@ -189,14 +212,14 @@ export interface LookupWord {
 
 /**
  * Nachschlagen (ALE-101), Übersicht: Wörter der sichtbaren Latein-Lektionen, die geübt werden und mindestens eine freie
- * Form haben, dazu die Regeltexte aller freigeschalteten Fertigkeiten.
+ * Form haben, dazu die Regeltexte aller freigeschalteten Fertigkeiten und die Mustertabellen (ALE-102).
  */
-export function lookupOverview(entries: readonly TaskEntry[], unlocked: Unlocked): { words: LookupWord[]; rules: RuleView[] } {
+export function lookupOverview(entries: readonly TaskEntry[], unlocked: Unlocked): { words: LookupWord[]; rules: RuleView[]; patterns: PatternTable[] } {
   const words = entries
     .filter((e) => knownKeys(e.lexeme, unlocked).length > 0)
     .map((e) => ({ vocabId: e.word.vocabId, term: e.word.term, meanings: e.word.meanings, paradigm: PARADIGM_LABELS[e.lexeme.paradigm] }));
   const skills = LEITNER_SKILL_KEYS.filter((k) => leitnerSkillUnlocked(k, unlocked));
-  return { words, rules: rulesFor(skills, unlocked) };
+  return { words, rules: rulesFor(skills, unlocked), patterns: patternTables(unlocked) };
 }
 
 /**
@@ -214,4 +237,59 @@ export function lookupWord(entries: readonly TaskEntry[], unlocked: Unlocked, vo
     table: formTable(lexeme, featuresFor(lexeme, unlocked)),
     rules: rulesFor(unlockedSkillsFor(lexeme, keys, unlocked), unlocked),
   };
+}
+
+export interface LessonExample extends LookupWord {
+  table: TableRow[];
+}
+
+export interface LessonGrammar {
+  lesson: { id: string; name: string; textbookName: string };
+  /** no-skills: Lektion ohne Fertigkeit (Übergang, ALE-100); nothing-new: wiederholt nur frühere Grammatik. */
+  reason: "no-skills" | "nothing-new" | null;
+  skills: RuleView[];
+  tables: PatternTable[];
+  examples: LessonExample[];
+  topics: Topic[];
+}
+
+const MAX_EXAMPLES = 3;
+
+/** Bis zu drei Wörter mit neuen Formen, zuerst je Paradigma eines. */
+function pickExamples(entries: readonly TaskEntry[], news: LessonNews, unlocked: Unlocked): LessonExample[] {
+  const candidates = entries.filter((e) => {
+    const added = news.rows.get(e.lexeme.paradigm);
+    return !!added && validKeys(e.lexeme).some((k) => added.has(k) && featuresFor(e.lexeme, unlocked).has(k));
+  });
+  const firstOfParadigm = candidates.filter((e, i) => candidates.findIndex((c) => c.lexeme.paradigm === e.lexeme.paradigm) === i);
+  const picked = [...new Set([...firstOfParadigm, ...candidates])].slice(0, MAX_EXAMPLES);
+  return picked.map(({ lexeme, word }) => ({ ...word, paradigm: PARADIGM_LABELS[lexeme.paradigm], table: formTable(lexeme, featuresFor(lexeme, unlocked)) }));
+}
+
+/** Themen, die mindestens eine neue Zeile abfragen und für den Lernenden frei sind („Jetzt üben“). */
+function practiceTopics(tables: readonly PatternTable[], unlocked: Unlocked): Topic[] {
+  return availableTopics(unlocked).filter((t) => tables.some((table) => table.rows.some((r) => r.isNew && topicCovers(t, table.paradigm, r.key))));
+}
+
+/**
+ * Grammatik einer Lektion (ALE-102): was sie neu einführt, mit Regeln, Mustertabellen, Beispielen aus ihren Wörtern
+ * und passenden Themen. null, wenn der Benutzer die Lektion nicht sieht oder sie nicht Latein ist. Neu ist, was die
+ * Lektionen bis X gegenüber denen davor freischalten (`lessonNews`); gezeigt wird nur, was für den Benutzer frei ist.
+ */
+export async function lessonGrammar(learner: Learner, lessonId: string): Promise<LessonGrammar | null> {
+  const lessons = await loadLatinLessons(learner);
+  const index = lessons.findIndex((l) => l.id === lessonId);
+  if (index < 0) return null;
+  const { id, name, textbookName } = lessons[index];
+  const empty = { lesson: { id, name, textbookName }, skills: [], tables: [], examples: [], topics: [] };
+  const withSkills = (l: LatinLesson) => l.skills.some(isSkillKey);
+  if (!withSkills(lessons[index])) return { ...empty, reason: "no-skills" };
+
+  const unlocked = unlockedFrom(lessons);
+  const news = lessonNews(lessons.slice(0, index).filter(withSkills), lessons[index]);
+  const skills = rulesFor(news.skills, unlocked);
+  const tables = lessonPatternTables(news, unlocked);
+  if (!skills.length && !tables.length) return { ...empty, reason: "nothing-new" };
+  const examples = pickExamples(await entriesWhere({ lessonId }), news, unlocked);
+  return { ...empty, reason: null, skills, tables, examples, topics: practiceTopics(tables, unlocked) };
 }

@@ -116,8 +116,9 @@ const NOUN_ROWS: [FeatureKey, FeatureKey][] = [
   ["akk.sg", "akk.pl"],
   ["dat.sg", "dat.pl"],
 ];
-const rowsFor = (key: FeatureKey) => (isVerbKey(key) ? VERB_ROWS : NOUN_ROWS);
-const rowLabel = (key: FeatureKey) => describe(key).replace(/ (Sg|Pl)\.$/, "");
+/** Zeilenpaare (Sg., Pl.) der Wortart; auch für die Mustertabellen (ALE-102). */
+export const rowsFor = (key: FeatureKey) => (isVerbKey(key) ? VERB_ROWS : NOUN_ROWS);
+export const rowLabel = (key: FeatureKey) => describe(key).replace(/ (Sg|Pl)\.$/, "");
 
 /** Warum eine Runde leer ist (ALE-100: Thema gesperrt; ALE-101: nichts fällig bzw. keine Wörter). */
 type EmptyReason = "locked" | "nothing-due" | "no-words" | null;

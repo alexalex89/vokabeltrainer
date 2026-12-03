@@ -97,9 +97,9 @@ describe("Home: Einprägen and Abfragen (ALE-96)", () => {
   const withLessons = {
     ...overview({ current: 0, longest: 0, practicedToday: false }, 5),
     lessons: [
-      { id: "l0", name: "Lektion 0", textbookName: "Buch A", count: 0 }, // leer: nicht zum Einprägen, nicht vorausgewählt
-      { id: "l1", name: "Lektion 1", textbookName: "Buch A", count: 3 },
-      { id: "l2", name: "Lektion 2", textbookName: "Buch A", count: 2 },
+      { id: "l0", name: "Lektion 0", textbookName: "Buch A", count: 0, grammar: false }, // leer: nicht zum Einprägen, nicht vorausgewählt
+      { id: "l1", name: "Lektion 1", textbookName: "Buch A", count: 3, grammar: false },
+      { id: "l2", name: "Lektion 2", textbookName: "Buch A", count: 2, grammar: false },
     ],
   };
 
@@ -134,18 +134,39 @@ describe("Home: Einprägen and Abfragen (ALE-96)", () => {
     respond(fetchMock, withLessons, ALL, ["nom-akk", "gemischt"]);
     const { unmount } = render(<Home />);
     const card = await screen.findByTestId("grammar-card");
-    expect(within(card).getAllByRole("link").map((l) => l.textContent)).toEqual(["Fällige Grammatik", "Alle Themen"]);
+    expect(within(card).getAllByRole("link").map((l) => l.textContent)).toEqual(["Fällige Grammatik", "Alle Themen", "Nachschlagen"]);
     unmount();
     respond(fetchMock, withLessons, ALL, ["dativ", "gemischt"]);
     const second = render(<Home />);
     const card2 = await screen.findByTestId("grammar-card");
-    expect(within(card2).getAllByRole("link").map((l) => l.textContent)).toEqual(["Fällige Grammatik", "Dativ", "Alle Themen"]);
+    expect(within(card2).getAllByRole("link").map((l) => l.textContent)).toEqual(["Fällige Grammatik", "Dativ", "Alle Themen", "Nachschlagen"]);
     second.unmount();
     respond(fetchMock, withLessons, ALL, []);
     render(<Home />);
     expect(await screen.findByText("Abfragen (Karteikasten)")).toBeInTheDocument();
     expect(fetchMock.mock.calls.map((c) => c[0])).toContain("/api/grammar/topics");
     expect(screen.queryByTestId("grammar-card")).not.toBeInTheDocument();
+  });
+
+  it("ALE-102: the grammar card links to Nachschlagen and offers only Latin lessons with grammar", async () => {
+    respond(fetchMock, withLessons);
+    const { unmount } = render(<Home />);
+    const card = await screen.findByTestId("grammar-card");
+    expect(within(card).getByRole("link", { name: "Nachschlagen" })).toHaveAttribute("href", "/grammatik/nachschlagen");
+    // keine Lektion mit Grammatik: kein Einstieg
+    expect(within(card).queryByRole("link", { name: "Grammatik ansehen" })).not.toBeInTheDocument();
+    unmount();
+
+    // l0 hat Grammatik, aber keine Vokabeln: der Einstieg steht darum in der Grammatik-Karte, nicht beim Einprägen
+    const lessons = withLessons.lessons.map((l) => ({ ...l, grammar: l.id !== "l1" }));
+    respond(fetchMock, { ...withLessons, lessons });
+    render(<Home />);
+    const card2 = await screen.findByTestId("grammar-card");
+    const select = within(card2).getByRole("combobox", { name: "Lektion für Grammatik" });
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Buch A – Lektion 0", "Buch A – Lektion 2"]);
+    expect(within(card2).getByRole("link", { name: "Grammatik ansehen" })).toHaveAttribute("href", "/grammatik/lektion?lessonId=l0");
+    fireEvent.change(select, { target: { value: "l2" } });
+    expect(within(card2).getByRole("link", { name: "Grammatik ansehen" })).toHaveAttribute("href", "/grammatik/lektion?lessonId=l2");
   });
 
   it("calls the Leitner card Abfragen (Karteikasten)", async () => {
