@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { LEGACY_USER_ID, progressState } from "@/lib/learner";
 import { isDue } from "@/lib/leitner";
 import { defaultVisible, isLessonVisible, parseLanguages, type VisibilityContext } from "@/lib/visibility";
+import { SKILL_KEYS, isSkillKey, skillLabel, unlockedFrom } from "@/lib/latin/skills";
 
 /**
  * Benutzerverwaltung (ALE-91, nur Admin). Die App kennt nur Benutzer, die den Trainer schon aufgerufen haben,
@@ -155,20 +156,34 @@ export async function userDetail(id: string) {
       include: {
         lessons: {
           orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-          select: { id: true, name: true, releasedToAll: true, classReleases: { select: { classId: true } } },
+          select: { id: true, name: true, releasedToAll: true, classReleases: { select: { classId: true } }, skills: { select: { skillKey: true } } },
         },
       },
     }),
     prisma.schoolClass.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
   ]);
+  // ALE-100: freigeschaltete Grammatik wie beim Lernen (Admins und der Platzhalter sehen alle Lektionen, wie listUsers)
+  const legacy = user.remoteUser === null;
+  const learnCtx = visibilityContext(user, legacy || user.isAdmin);
+  const visibleLatin = textbooks
+    .filter((t) => t.language === "latein")
+    .flatMap((t) => t.lessons.filter((l) => isLessonVisible({ ...lessonFacts({ ...l, textbook: t }), override: overrides.get(l.id) ?? null }, learnCtx)));
+  const unlocked = unlockedFrom(visibleLatin.map((l) => ({ skills: l.skills.map((s) => s.skillKey) })));
   return {
     id: user.id,
     remoteUser: user.remoteUser,
     displayName: user.displayName,
-    legacy: user.remoteUser === null,
+    legacy,
     isAdmin: user.isAdmin,
     classId: ctx.classId,
     classes,
+    grammar: {
+      /** Übergang: alles frei, weil eine sichtbare Latein-Lektion (oder keine) ohne Fertigkeit ist. */
+      all: unlocked.all,
+      /** Sichtbare Latein-Lektionen ohne Fertigkeit (Grund für `all`). */
+      unassigned: visibleLatin.filter((l) => !l.skills.some((s) => isSkillKey(s.skillKey))).map((l) => l.name),
+      skills: SKILL_KEYS.filter((k) => unlocked.skills.has(k)).map((key) => ({ key, label: skillLabel(key) })),
+    },
     textbooks: textbooks.map((t) => ({
       id: t.id,
       name: t.name,

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 
 const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
@@ -44,6 +44,7 @@ const detail = {
       ],
     },
   ],
+  grammar: { all: false, unassigned: [], skills: [{ key: "subst.nom-akk", label: "Nominativ und Akkusativ" }] },
 };
 
 const fetchMock = vi.fn();
@@ -103,6 +104,19 @@ describe("UserList", () => {
 });
 
 describe("UserDetail", () => {
+  it("ALE-100: shows the unlocked grammar read-only, or why everything is free", async () => {
+    const { unmount } = render(<UserDetail userId="u1" />);
+    const card = await screen.findByTestId("user-grammar");
+    expect(card).toHaveTextContent("Nominativ und Akkusativ");
+    expect(within(card).queryByRole("checkbox")).not.toBeInTheDocument();
+    unmount();
+    fetchMock.mockImplementation((url: string) =>
+      Promise.resolve(json(url === "/api/users/u1" ? { ...detail, grammar: { all: true, unassigned: ["Frei", "Einzeln"], skills: [] } } : stats)),
+    );
+    render(<UserDetail userId="u1" />);
+    expect(await screen.findByTestId("user-grammar")).toHaveTextContent("Alles frei (Übergang): Diese freigegebenen Latein-Lektionen haben noch keine Grammatik: Frei, Einzeln.");
+  });
+
   it("shows the effective release and overrides it per lesson (ALE-97)", async () => {
     render(<UserDetail userId="u1" />);
     const zu = (await screen.findByRole("combobox", { name: "Freigabe Zu" })) as HTMLSelectElement;

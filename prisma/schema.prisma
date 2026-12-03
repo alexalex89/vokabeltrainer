@@ -30,6 +30,7 @@ model Lesson {
   vocabs        Vocab[]
   releases      LessonRelease[]
   classReleases ClassLessonRelease[]
+  skills        LessonSkill[]
 
   @@index([textbookId])
 }
@@ -187,4 +188,15 @@ model GrammarAttempt {
 
   @@index([userId, createdAt])
   @@index([vocabId])
+}
+
+/// Fertigkeit, die eine Latein-Lektion einführt (ALE-100). skillKey ist eine stabile Code-Konstante aus dem Katalog
+/// (lib/latin/skills.ts); freigeschaltet ist für einen Benutzer, was seine sichtbaren Latein-Lektionen einführen.
+model LessonSkill {
+  lessonId  String
+  lesson    Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  skillKey  String
+  createdAt DateTime @default(now())
+
+  @@id([lessonId, skillKey])
 }

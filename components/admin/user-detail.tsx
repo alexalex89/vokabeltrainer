@@ -25,6 +25,8 @@ interface UserDetailData {
     language: Language;
     lessons: { id: string; name: string; releasedToAll: boolean; defaultVisible: boolean; override: "granted" | "denied" | null }[];
   }[];
+  /** ALE-100: freigeschaltete Grammatik (wie beim Lernen). */
+  grammar: { all: boolean; unassigned: string[]; skills: { key: string; label: string }[] };
 }
 
 // text-base unter md: iOS zoomt bei Schrift unter 16 px beim Antippen hinein
@@ -158,6 +160,31 @@ export function UserDetail({ userId }: { userId: string }) {
                   </div>
                 ))}
                 <p className="text-xs text-muted-foreground">Eine gesperrte Lektion ist ausgeblendet. Der Lernstand darin bleibt erhalten.</p>
+              </CardContent>
+            </Card>
+          )}
+
+          {!user.legacy && (
+            <Card data-testid="user-grammar">
+              <CardHeader>
+                <CardTitle>Freigeschaltete Grammatik (Latein)</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2 text-sm">
+                {user.grammar.all ? (
+                  <p>
+                    Alles frei (Übergang):{" "}
+                    {user.grammar.unassigned.length
+                      ? `Diese freigegebenen Latein-Lektionen haben noch keine Grammatik: ${user.grammar.unassigned.join(", ")}.`
+                      : "Keine Latein-Lektion freigegeben."}
+                  </p>
+                ) : (
+                  <ul className="list-disc pl-5">
+                    {user.grammar.skills.map((s) => (
+                      <li key={s.key}>{s.label}</li>
+                    ))}
+                  </ul>
+                )}
+                <p className="text-xs text-muted-foreground">Ergibt sich aus den freigegebenen Lektionen; die Grammatik einer Lektion hakst du unter „Vokabeln verwalten“ in der Lektion an.</p>
               </CardContent>
             </Card>
           )}

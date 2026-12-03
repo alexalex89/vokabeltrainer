@@ -18,38 +18,66 @@ export const QUICK_TOPICS: readonly Topic[] = ["dativ", "esse-posse"];
 
 export const topicHref = (topic: Topic) => `/grammatik?topic=${topic}`;
 
-/** Themenwahl (ALE-99): oben Schnellstart, darunter alle Themen. */
+/** Für den Benutzer freigeschaltete Themen (ALE-100); null solange geladen wird. */
+export function useGrammarTopics(enabled = true): { topics: Topic[] | null; error: Error | null } {
+  const [topics, setTopics] = useState<Topic[] | null>(null);
+  const [error, setError] = useState<Error | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
+    api<{ topics: Topic[] }>("/api/grammar/topics")
+      .then((r) => !cancelled && (setTopics(r.topics), setError(null)))
+      .catch((e: Error) => !cancelled && setError(e));
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled]);
+  return { topics, error };
+}
+
+export const NO_GRAMMAR_MESSAGE = "Für dich ist noch keine Grammatik freigeschaltet. Sobald eine passende Lektion freigegeben ist, geht es los.";
+
+/** Themenwahl (ALE-99): oben Schnellstart, darunter alle freigeschalteten Themen (ALE-100). */
 export function GrammarTopics() {
+  const { topics, error } = useGrammarTopics();
+  if (error) return <ErrorMessage error={error} />;
+  if (!topics) return <p className="text-muted-foreground">Lade …</p>;
+  const quick = QUICK_TOPICS.filter((t) => topics.includes(t));
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-xl font-semibold">Latein: Formen üben</h1>
-        <p className="text-sm text-muted-foreground">Formen bestimmen, bilden und umformen – mit den Wörtern deiner freigegebenen Lektionen.</p>
+        <p className="text-sm text-muted-foreground">Formen bestimmen, bilden und umformen – mit den Wörtern und der Grammatik deiner freigegebenen Lektionen.</p>
       </div>
-      <Card>
-        <CardHeader>
-          <CardTitle>Schnellstart</CardTitle>
-        </CardHeader>
-        <CardContent className="grid grid-cols-2 gap-2">
-          {QUICK_TOPICS.map((t) => (
-            <Button key={t} asChild className="h-14 text-base">
-              <Link href={topicHref(t)}>{TOPIC_LABELS[t]}</Link>
-            </Button>
-          ))}
-        </CardContent>
-      </Card>
+      {topics.length === 0 && <p data-testid="no-grammar">{NO_GRAMMAR_MESSAGE}</p>}
+      {quick.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Schnellstart</CardTitle>
+          </CardHeader>
+          <CardContent className="grid grid-cols-2 gap-2">
+            {quick.map((t) => (
+              <Button key={t} asChild className="h-14 text-base">
+                <Link href={topicHref(t)}>{TOPIC_LABELS[t]}</Link>
+              </Button>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+      {topics.length > 0 && (
       <Card>
         <CardHeader>
           <CardTitle>Alle Themen</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-2">
-          {TOPICS.map((t) => (
+          {TOPICS.filter((t) => topics.includes(t)).map((t) => (
             <Button key={t} asChild variant="secondary" className="h-11 justify-start">
               <Link href={topicHref(t)}>{TOPIC_LABELS[t]}</Link>
             </Button>
           ))}
         </CardContent>
       </Card>
+      )}
     </div>
   );
 }
@@ -70,6 +98,7 @@ const rowLabel = (key: FeatureKey) => describe(key).replace(/ (Sg|Pl)\.$/, "");
 /** Eine Runde Aufgaben zu einem Thema; jede Antwort bewertet der Server. */
 export function GrammarTrainer({ topic }: { topic: Topic }) {
   const [tasks, setTasks] = useState<Task[] | null>(null);
+  const [locked, setLocked] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [submitError, setSubmitError] = useState<Error | null>(null);
   const [index, setIndex] = useState(0);
@@ -89,10 +118,11 @@ export function GrammarTrainer({ topic }: { topic: Topic }) {
 
   useEffect(() => {
     let cancelled = false;
-    api<{ tasks: Task[] }>(`/api/grammar/tasks?topic=${topic}`)
+    api<{ tasks: Task[]; locked?: boolean }>(`/api/grammar/tasks?topic=${topic}`)
       .then((r) => {
         if (cancelled) return;
         setTasks(r.tasks);
+        setLocked(!!r.locked);
         setIndex(0);
         setStep(0);
         setChainForms([]);
@@ -118,7 +148,9 @@ export function GrammarTrainer({ topic }: { topic: Topic }) {
     return (
       <div className="space-y-3">
         <p>
-          Für „{TOPIC_LABELS[topic]}“ gibt es in deinen freigegebenen Latein-Lektionen noch keine Wörter zum Üben. Sobald eine passende Lektion freigeschaltet ist, geht es los.
+          {locked
+            ? `„${TOPIC_LABELS[topic]}“ ist für dich noch nicht freigeschaltet. Es kommt mit einer späteren Lektion.`
+            : `Für „${TOPIC_LABELS[topic]}“ gibt es in deinen freigegebenen Latein-Lektionen noch keine Wörter zum Üben. Sobald eine passende Lektion freigeschaltet ist, geht es los.`}
         </p>
         <Button asChild variant="secondary" className="h-11">
           <Link href="/grammatik">Anderes Thema</Link>
@@ -245,7 +277,8 @@ export function GrammarTrainer({ topic }: { topic: Topic }) {
                   <span className="block text-sm text-muted-foreground">Tippe alle passenden Bestimmungen an.</span>
                 </p>
                 <div className="grid grid-cols-2 gap-2" role="group" aria-label="Bestimmungen">
-                  {rowsFor(task.chips[0]).flat().map((key) => {
+                  {/* nur freigeschaltete Merkmale (ALE-100), in der Reihenfolge des Rasters */}
+                  {rowsFor(task.chips[0] ?? task.key).flat().filter((key) => task.chips.includes(key)).map((key) => {
                     const on = chosen.includes(key);
                     const right = expectedKeys.includes(key);
                     return (
@@ -362,11 +395,11 @@ function Feedback({ result, task }: { result: GradeOutcome; task: Task }) {
   );
 }
 
-/** Formentabelle des Wortes: Zeilen Person bzw. Kasus, Spalten Sg./Pl. (Pluralwörter nur Pl.). */
+/** Formentabelle des Wortes: Zeilen Person bzw. Kasus, Spalten Sg./Pl. (Pluralwörter nur Pl.; nur freigeschaltete Zeilen, ALE-100). */
 export function FormTable({ rows }: { rows: TableRow[] }) {
   if (!rows.length) return null;
   const byKey = new Map(rows.map((r) => [r.key, r.form]));
-  const grid = rowsFor(rows[0].key);
+  const grid = rowsFor(rows[0].key).filter(([sg, pl]) => byKey.has(sg) || byKey.has(pl));
   const hasSg = grid.some(([sg]) => byKey.has(sg));
   return (
     <table className="w-full text-sm" data-testid="form-table">

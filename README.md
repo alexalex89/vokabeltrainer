@@ -31,6 +31,12 @@ Fehlerliste, Statistik und Lernserie sowie Foto- und CSV-Import.
   lassen (z. B. kons. Deklination ohne ausgeschriebenen Genitiv), kommen nicht in Übungen. Welche
   Wörter übersprungen werden und warum, zeigt die Lektionsverwaltung. Bei Fehlern gibt es die
   Formentabelle des Wortes und, wenn die Antwort eine andere Form desselben Wortes ist, eine Diagnose.
+  **Grammatik pro Lektion:** In der Lektionsverwaltung hakt der Admin an, welche Grammatik eine
+  Latein-Lektion einführt (Kasus, Deklinationen, Personen, Konjugationen, esse/posse; Katalog in
+  `lib/latin/skills.ts`, Tabelle `LessonSkill`). Mit der Freigabe der Lektion wird sie freigeschaltet:
+  Themen, Aufgaben, Chips, Bewertung („alle antippen“ zählt nur freigeschaltete Bestimmungen) und
+  Formentabelle richten sich danach. Solange eine freigegebene Latein-Lektion keine Grammatik hat, ist
+  für den Lernenden noch alles frei (Übergang). Das Benutzerdetail zeigt die freigeschaltete Grammatik.
 - **Lernserie:** aufeinanderfolgende Tage mit mindestens einer Antwort (Vokabeln oder Formentrainer), über alle Sprachen. Wer heute
   noch nicht geübt hat, behält die Serie bis gestern; ein ausgelassener Tag beendet sie. Die
   Startseite zeigt die aktuelle Serie, die Statistik zusätzlich die längste.

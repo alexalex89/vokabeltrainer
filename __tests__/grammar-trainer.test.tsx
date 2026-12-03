@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import { GrammarTopics, GrammarTrainer, FormTable } from "@/components/grammar/grammar-trainer";
-import { generate, formTable, type Lexeme } from "@/lib/latin/forms";
+import { ALL_FEATURES, generate, formTable, type Lexeme } from "@/lib/latin/forms";
 import { gradeBuild, gradeIdentify, type Task } from "@/lib/latin/tasks";
 
 /** ALE-99: Formentrainer-Oberfläche; die Bewertung kommt aus der echten Logik, nur fetch ist gemockt. */
@@ -35,7 +35,7 @@ describe("GrammarTrainer", () => {
       if (url.startsWith("/api/grammar/tasks")) return json({ tasks });
       const body = JSON.parse(String(init?.body));
       posted.push(body);
-      return json(Array.isArray(body.answer) ? gradeIdentify(puella, body.key, body.answer) : gradeBuild(puella, body.key, body.answer));
+      return json(Array.isArray(body.answer) ? gradeIdentify(puella, body.key, body.answer, ALL_FEATURES) : gradeBuild(puella, body.key, body.answer, ALL_FEATURES));
     });
   }
   beforeEach(() => {
@@ -147,16 +147,53 @@ describe("GrammarTrainer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Aufgabe überspringen" }));
     expect(await screen.findByTestId("grammar-score")).toHaveTextContent("0 von 0 Antworten richtig");
   });
+
+  it("ALE-100: shows only the chips of the task (unlocked features)", async () => {
+    serve([{ ...identify, skillKey: "subst.nom-akk", key: "nom.pl", chips: ["nom.sg", "akk.sg", "nom.pl", "akk.pl"] }]);
+    render(<GrammarTrainer topic="nom-akk" />);
+    const group = await screen.findByRole("group", { name: "Bestimmungen" });
+    expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual(["Nom. Sg.", "Nom. Pl.", "Akk. Sg.", "Akk. Pl."]);
+  });
+
+  it("ALE-100: explains a locked topic", async () => {
+    fetchMock.mockImplementation(async () => json({ tasks: [], locked: true }));
+    render(<GrammarTrainer topic="dativ" />);
+    expect(await screen.findByText("„Dativ“ ist für dich noch nicht freigeschaltet. Es kommt mit einer späteren Lektion.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Anderes Thema" })).toHaveAttribute("href", "/grammatik");
+  });
 });
 
 describe("GrammarTopics", () => {
-  it("shows the quick start first and all topics", () => {
+  const fetchMock = vi.fn();
+  const topics = (list: string[]) => fetchMock.mockImplementation(async () => json({ topics: list }));
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows the quick start first and all topics", async () => {
+    topics(["dativ", "esse-posse", "verben", "nom-akk", "gemischt"]);
     render(<GrammarTopics />);
-    const quick = screen.getByText("Schnellstart").closest("[data-slot=card]") as HTMLElement;
+    const quick = (await screen.findByText("Schnellstart")).closest("[data-slot=card]") as HTMLElement;
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/grammar/topics");
     expect(within(quick).getAllByRole("link").map((l) => l.getAttribute("href"))).toEqual(["/grammatik?topic=dativ", "/grammatik?topic=esse-posse"]);
     expect(screen.getByRole("link", { name: "Alles gemischt" })).toHaveAttribute("href", "/grammatik?topic=gemischt");
     expect(screen.getByRole("link", { name: "Nominativ/Akkusativ" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Verbformen" })).toBeInTheDocument();
+  });
+
+  it("ALE-100: only unlocked topics; quick start only if one of its topics is unlocked", async () => {
+    topics(["nom-akk", "gemischt"]);
+    const { unmount } = render(<GrammarTopics />);
+    expect(await screen.findByRole("link", { name: "Nominativ/Akkusativ" })).toBeInTheDocument();
+    expect(screen.getAllByRole("link").map((l) => l.textContent)).toEqual(["Nominativ/Akkusativ", "Alles gemischt"]);
+    expect(screen.queryByText("Schnellstart")).not.toBeInTheDocument();
+    unmount();
+    topics([]);
+    render(<GrammarTopics />);
+    expect(await screen.findByTestId("no-grammar")).toHaveTextContent("noch keine Grammatik freigeschaltet");
+    expect(screen.queryAllByRole("link")).toHaveLength(0);
   });
 });
 
@@ -170,5 +207,13 @@ describe("FormTable", () => {
     expect(screen.queryByRole("columnheader", { name: "Sg." })).not.toBeInTheDocument();
     expect(screen.getByTestId("form-table")).toHaveTextContent("divitiis");
     expect(generate(plural)).toHaveLength(3);
+  });
+
+  it("ALE-100: only unlocked rows (no dative row before the dative)", () => {
+    render(<FormTable rows={formTable(puella, new Set(["nom.sg", "nom.pl", "akk.sg", "akk.pl"] as const))} />);
+    const table = screen.getByTestId("form-table");
+    expect(within(table).getAllByRole("row")).toHaveLength(3); // Kopf + Nom. + Akk.
+    expect(table).not.toHaveTextContent("Dat.");
+    expect(table).not.toHaveTextContent("puellis");
   });
 });
