@@ -111,6 +111,7 @@ Docker-Image: `ghcr.io/alexalex89/vokabeltrainer:latest` (amd64 und arm64).
 | `DATABASE_URL` | SQLite-Datei, Default im Image `file:/data/vokabeltrainer.db` |
 | `OPENAI_API_KEY` | Eigener Key für den Foto-Import. Ohne Key läuft alles außer dem Foto-Import. |
 | `OPENAI_MODEL` | Optional, Default `gpt-4.1-mini` |
+| `ADMIN_API_KEY` | Optional. Schlüssel für Automationen (z. B. Agents) ohne Pangolin-Benutzer, im Header `X-Api-Key`. Gilt wie die Rolle `Admin`. Leer = abgeschaltet. Erzeugen z. B. mit `openssl rand -hex 32`. |
 
 - Die Datenbank liegt im Volume `/data`. Bei einem Bind-Mount muss das Verzeichnis der uid 1001
   gehören.
@@ -129,6 +130,9 @@ Docker-Image: `ghcr.io/alexalex89/vokabeltrainer:latest` (amd64 und arm64).
   „Verwalten“, `/admin` zeigt „Keine Berechtigung“ und die Verwaltungs-API antwortet mit 403
   (`proxy.ts`, deny-by-default: nur die Lern- und Statistik-API ist frei). Mutationen laufen nur über `/api`;
   eine Server Action müsste die Rolle selbst prüfen (`lib/auth.ts`).
+- **API-Key:** Mit gesetztem `ADMIN_API_KEY` darf eine Anfrage mit passendem Header `X-Api-Key` alles, was die Rolle
+  `Admin` darf. Einen eigenen Lernstand hat sie nicht (kein `Remote-User`). Vor der App muss Pangolin die Anfrage
+  trotzdem durchlassen, z. B. mit einem Resource Access Token.
 - **Eigener Lernstand:** Jeder Pangolin-Benutzer (Header `Remote-User`, Anzeigename aus `Remote-Name`) hat
   seinen eigenen Lernstand: Fächer, Zähler, Antworten, Fehlerliste, Statistik und Lernserie. Er wird beim
   ersten Aufruf angelegt. Zugänge ohne Benutzer (PIN, Passwort, Freigabelink) bekommen beim Lernen nur die

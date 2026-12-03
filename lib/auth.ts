@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { headers } from "next/headers";
 
 /**
@@ -15,6 +16,8 @@ export const REMOTE_ROLE_HEADER = "remote-role";
 /** Pangolin-Benutzer (ALE-91): Schlüssel für den eigenen Lernstand. Fehlt bei PIN, Passwort und Freigabelink. */
 export const REMOTE_USER_HEADER = "remote-user";
 export const REMOTE_NAME_HEADER = "remote-name";
+/** Schlüssel für Automationen ohne Pangolin-Benutzer (z. B. Agents), gleichwertig zur Rolle Admin. Pangolin reicht ihn unverändert durch. */
+export const API_KEY_HEADER = "x-api-key";
 const MAX_REMOTE_USER_LENGTH = 200;
 const ADMIN_ROLE = "admin";
 
@@ -23,8 +26,18 @@ export function isAdminRole(value: string | null): boolean {
   return value.split(",").some((role) => role.trim().toLowerCase() === ADMIN_ROLE);
 }
 
+/** Stimmt `X-Api-Key` mit `ADMIN_API_KEY` überein? Ohne gesetzten Key ist der Zugang abgeschaltet. */
+function hasAdminApiKey(requestHeaders: Headers): boolean {
+  const expected = process.env.ADMIN_API_KEY;
+  const sent = requestHeaders.get(API_KEY_HEADER);
+  if (!expected || !sent) return false;
+  const a = Buffer.from(sent);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 export function canManage(requestHeaders: Headers): boolean {
-  return isAdminRole(requestHeaders.get(REMOTE_ROLE_HEADER));
+  return isAdminRole(requestHeaders.get(REMOTE_ROLE_HEADER)) || hasAdminApiKey(requestHeaders);
 }
 
 /** Für Server-Komponenten: darf die aktuelle Anfrage verwalten? */

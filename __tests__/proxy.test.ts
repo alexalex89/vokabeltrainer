@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { readdirSync, readFileSync } from "fs";
 import path from "path";
 import { proxy, config, LEARNING_API_PATHS } from "@/proxy";
@@ -104,6 +104,21 @@ describe("proxy (ALE-90)", () => {
       for (const method of METHODS) expect(passed(call(route, method, "Admin")), `${method} ${route}`).toBe(true);
     }
     expect(passed(call("/api/textbooks", "POST", "Vokabeln, Admin"))).toBe(true);
+  });
+
+  it("lets automation with ADMIN_API_KEY use everything, but not with a wrong key", () => {
+    const key = "k".repeat(40);
+    vi.stubEnv("ADMIN_API_KEY", key);
+    try {
+      for (const route of routes) {
+        for (const method of METHODS) {
+          expect(passed(proxy(makeReq(route, { method, headers: { "X-Api-Key": key } }))), `${method} ${route}`).toBe(true);
+        }
+      }
+      for (const route of adminRoutes) expect(proxy(makeReq(route, { headers: { "X-Api-Key": "wrong" } })).status, route).toBe(403);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("matches the allowlist exactly", () => {
