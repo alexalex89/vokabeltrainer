@@ -11,6 +11,7 @@ import { ROUND_SIZE, knownKeys, pick, type Rng, type TaskEntry, type TaskWord } 
  * Subjekt im Nominativ, Prädikat in der 3. Person mit dem Numerus des Subjekts, Objekte im Akkusativ bzw. Dativ,
  * esse nur ohne Objekt, posse nie (es bräuchte einen Infinitiv).
  *
+ * Jeder Satz hat ein ausdrückliches Subjekt (im Lateinischen kann es fehlen; das sagt die Übung dem Lernenden).
  * Eindeutig: `parseSentence` zählt alle Zerlegungen mit den Bestimmungen, die der Lernende kennt. Erzeugt und bewertet
  * werden nur Sätze mit genau einer Zerlegung. Generator und Bewertung nutzen dieselbe Zerlegung.
  */

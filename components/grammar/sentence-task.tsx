@@ -103,7 +103,11 @@ export function SentenceTaskView({ task, onGraded, onNext, onSkip }: { task: Sen
 
   return (
     <form onSubmit={onSubmit} className="space-y-4">
-      <p data-testid="sentence-prompt">{PROMPTS[task.exercise]}</p>
+      <p data-testid="sentence-prompt">
+        {PROMPTS[task.exercise]}
+        {/* Im Lateinischen kann das Subjekt fehlen; die Übungssätze haben immer eines, sonst wären manche Sätze mehrdeutig */}
+        <span className="block text-sm text-muted-foreground">In diesen Übungssätzen steht das Subjekt immer da.</span>
+      </p>
 
       {task.exercise !== "satzglieder" ? (
         <div className="flex flex-wrap gap-2" role="group" aria-label="Satz" data-testid="sentence">

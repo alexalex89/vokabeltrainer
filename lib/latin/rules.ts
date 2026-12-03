@@ -157,7 +157,7 @@ export const RULES: Record<LeitnerSkillKey, Rule> = {
     rule: "Das Dativ-Objekt antwortet auf „Wem?“ – oft die Person, der etwas gegeben, gesagt oder geholfen wird. Es steht im Dativ.",
     notes: [add("Beispiel: amico placet – es gefällt dem Freund.", { requires: ["dat.sg", "3sg"], paradigms: ["decl-o", "conj-e"] })],
     traps: [
-      add("-ae ist Dat. Sg. oder Nom. Pl. (amicae). Steht das Prädikat im Singular oder gibt es schon ein Subjekt, ist es der Dativ.", { requires: ["nom.pl", "3sg"], paradigms: A }),
+      add("-ae ist Dat. Sg. oder Nom. Pl. (amicae). Steht das Prädikat im Singular oder gibt es schon ein Subjekt, ist es der Dativ. Vorsicht: Im Lateinischen kann das Subjekt auch fehlen – dann kann amicae auch beim Plural Dativ sein.", { requires: ["nom.pl", "3sg"], paradigms: A }),
       add("-is ist bei a- und o-Deklination Dat. Pl. (amicis, hortis).", { requires: ["dat.pl"], paradigms: ["decl-a", "decl-o"] }),
     ],
   },

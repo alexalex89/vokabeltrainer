@@ -293,6 +293,7 @@ describe("ALE-103: Satzaufgaben", () => {
     serve("/api/grammar/sentences?exercise=akkusativ", [task("akkusativ")]);
     render(<GrammarTrainer topic="satz:akkusativ" />);
     expect(await screen.findByTestId("sentence-prompt")).toHaveTextContent("Tippe alle Akkusative an.");
+    expect(screen.getByTestId("sentence-prompt")).toHaveTextContent("In diesen Übungssätzen steht das Subjekt immer da.");
     const sentence = screen.getByTestId("sentence");
     fireEvent.click(screen.getByRole("button", { name: "Prüfen" }));
     expect(await screen.findByText("Tippe mindestens ein Wort an.")).toBeInTheDocument();
