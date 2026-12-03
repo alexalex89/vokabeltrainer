@@ -135,7 +135,13 @@ describe("GET /api/users/[id]", () => {
       ],
     });
     mockPrisma.schoolClass.findMany.mockResolvedValue([{ id: "ka", name: "Klasse A" }]);
-    const l = (id: string, releasedToAll: boolean, classIds: string[] = []) => ({ id, name: id, releasedToAll, classReleases: classIds.map((classId) => ({ classId })) });
+    const l = (id: string, releasedToAll: boolean, classIds: string[] = [], skills: string[] = []) => ({
+      id,
+      name: id,
+      releasedToAll,
+      classReleases: classIds.map((classId) => ({ classId })),
+      skills: skills.map((skillKey) => ({ skillKey })),
+    });
     mockPrisma.textbook.findMany.mockResolvedValue([{ id: "t", name: "Buch", language: "latein", lessons: [l("l1", true), l("l2", false), l("l3", false, ["ka"])] }]);
     const body = await (await DETAIL(makeReq("/x"), params({ id: "u1" }))).json();
     expect(body).toMatchObject({ id: "u1", legacy: false, classId: "ka", classes: [{ id: "ka", name: "Klasse A" }] });
@@ -144,6 +150,41 @@ describe("GET /api/users/[id]", () => {
       { id: "l2", name: "l2", releasedToAll: false, defaultVisible: false, override: "granted" },
       { id: "l3", name: "l3", releasedToAll: false, defaultVisible: true, override: "denied" },
     ]);
+    // ALE-100: sichtbar sind l1 und l2 (l3 erzwungen gesperrt), beide ohne Grammatik → Übergang
+    expect(body.grammar).toMatchObject({ all: true, unassigned: ["l1", "l2"] });
+
+    // Grammatik nur aus sichtbaren Latein-Lektionen: l3 (gesperrt, Dativ) zählt nicht, Englisch nicht
+    mockPrisma.textbook.findMany.mockResolvedValue([
+      { id: "t", name: "Buch", language: "latein", lessons: [l("l1", true, [], ["subst.nom-akk"]), l("l2", false, [], ["verb.3p"]), l("l3", false, ["ka"], ["subst.dat"])] },
+      { id: "e", name: "Book", language: "englisch", lessons: [l("e1", true)] },
+    ]);
+    const strict = await (await DETAIL(makeReq("/x"), params({ id: "u1" }))).json();
+    expect(strict.grammar).toEqual({
+      all: false,
+      unassigned: [],
+      skills: [
+        { key: "subst.nom-akk", label: "Nominativ und Akkusativ" },
+        { key: "verb.3p", label: "Präsens: 3. Person (Sg. und Pl.)" },
+      ],
+    });
+  });
+
+  it("ALE-100: as on the learning side, admins see the grammar of all lessons", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({ id: "u2", remoteUser: "user-b", displayName: "B", isAdmin: true, classId: null, schoolClass: null, releases: [] });
+    mockPrisma.schoolClass.findMany.mockResolvedValue([]);
+    mockPrisma.textbook.findMany.mockResolvedValue([
+      {
+        id: "t",
+        name: "Buch",
+        language: "latein",
+        lessons: [
+          { id: "l1", name: "l1", releasedToAll: false, classReleases: [], skills: [{ skillKey: "subst.dat" }] },
+          { id: "l2", name: "l2", releasedToAll: false, classReleases: [], skills: [{ skillKey: "subst.nom" }] },
+        ],
+      },
+    ]);
+    const body = await (await DETAIL(makeReq("/x"), params({ id: "u2" }))).json();
+    expect(body.grammar.skills.map((s: { key: string }) => s.key)).toEqual(["subst.nom", "subst.dat"]);
   });
 });
 

@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { Lexeme } from "@/lib/latin/forms";
+import { ALL_FEATURES } from "@/lib/latin/forms";
+import { ALL_UNLOCKED, featuresFor, unlockedFrom } from "@/lib/latin/skills";
 import { buildTasks, changeLabel, gradeBuild, gradeIdentify, skillFits, validKeys, type ChainTask, type Task, type TaskEntry } from "@/lib/latin/tasks";
 
 /** ALE-99: Aufgaben und Bewertung, mit eigenen Beispielwörtern und festem Zufall. */
@@ -24,37 +26,37 @@ function seeded(seed: number) {
 
 describe("gradeIdentify – alle antippen", () => {
   it("requires exactly all readings of an ambiguous form", () => {
-    expect(gradeIdentify(puella, "dat.sg", ["dat.sg", "nom.pl"]).correct).toBe(true);
-    expect(gradeIdentify(puella, "nom.pl", ["nom.pl", "dat.sg"]).correct).toBe(true);
-    expect(gradeIdentify(puella, "dat.sg", ["dat.sg"]).correct).toBe(false);
-    expect(gradeIdentify(puella, "dat.sg", ["dat.sg", "nom.pl", "akk.pl"]).correct).toBe(false);
-    expect(gradeIdentify(puella, "dat.sg", []).correct).toBe(false);
+    expect(gradeIdentify(puella, "dat.sg", ["dat.sg", "nom.pl"], ALL_FEATURES).correct).toBe(true);
+    expect(gradeIdentify(puella, "nom.pl", ["nom.pl", "dat.sg"], ALL_FEATURES).correct).toBe(true);
+    expect(gradeIdentify(puella, "dat.sg", ["dat.sg"], ALL_FEATURES).correct).toBe(false);
+    expect(gradeIdentify(puella, "dat.sg", ["dat.sg", "nom.pl", "akk.pl"], ALL_FEATURES).correct).toBe(false);
+    expect(gradeIdentify(puella, "dat.sg", [], ALL_FEATURES).correct).toBe(false);
   });
   it("explains with all readings and the table", () => {
-    const r = gradeIdentify(templum, "akk.pl", ["akk.pl"]);
+    const r = gradeIdentify(templum, "akk.pl", ["akk.pl"], ALL_FEATURES);
     expect(r).toMatchObject({ correct: false, expected: ["nom.pl", "akk.pl"], solution: "„templa“ ist Nom. Pl. oder Akk. Pl." });
     expect(r.table).toHaveLength(6);
   });
   it("unique forms need one chip", () => {
-    expect(gradeIdentify(ambulare, "2pl", ["2pl"]).correct).toBe(true);
-    expect(gradeIdentify(esse, "3pl", ["3pl"]).correct).toBe(true);
+    expect(gradeIdentify(ambulare, "2pl", ["2pl"], ALL_FEATURES).correct).toBe(true);
+    expect(gradeIdentify(esse, "3pl", ["3pl"], ALL_FEATURES).correct).toBe(true);
   });
 });
 
 describe("gradeBuild", () => {
   it("accepts input without macrons, with macrons and in any case", () => {
-    expect(gradeBuild(puella, "dat.pl", "puellis").correct).toBe(true);
-    expect(gradeBuild(puella, "dat.pl", "puellīs").correct).toBe(true);
-    expect(gradeBuild(puella, "dat.pl", " Puellis ").correct).toBe(true);
-    expect(gradeBuild(puella, "dat.pl", "").correct).toBe(false);
+    expect(gradeBuild(puella, "dat.pl", "puellis", ALL_FEATURES).correct).toBe(true);
+    expect(gradeBuild(puella, "dat.pl", "puellīs", ALL_FEATURES).correct).toBe(true);
+    expect(gradeBuild(puella, "dat.pl", " Puellis ", ALL_FEATURES).correct).toBe(true);
+    expect(gradeBuild(puella, "dat.pl", "", ALL_FEATURES).correct).toBe(false);
   });
   it("diagnoses a wrong form of the same word", () => {
-    expect(gradeBuild(puella, "akk.pl", "puellae")).toMatchObject({
+    expect(gradeBuild(puella, "akk.pl", "puellae", ALL_FEATURES)).toMatchObject({
       correct: false,
       solution: "puellas",
       diagnosis: "„puellae“ ist Dat. Sg. oder Nom. Pl. – gefragt war Akk. Pl. (puellas).",
     });
-    expect(gradeBuild(puella, "akk.pl", "puellus").diagnosis).toBeNull();
+    expect(gradeBuild(puella, "akk.pl", "puellus", ALL_FEATURES).diagnosis).toBeNull();
   });
 });
 
@@ -78,10 +80,10 @@ describe("skills and valid keys", () => {
 });
 
 describe("buildTasks", () => {
-  const many = (topic: Parameters<typeof buildTasks>[0], seeds = 20): Task[] => Array.from({ length: seeds }, (_, i) => buildTasks(topic, ENTRIES, seeded(i + 1))).flat();
+  const many = (topic: Parameters<typeof buildTasks>[0], seeds = 20): Task[] => Array.from({ length: seeds }, (_, i) => buildTasks(topic, ENTRIES, ALL_UNLOCKED, seeded(i + 1))).flat();
 
   it("builds a round of 10 tasks with all three types", () => {
-    expect(buildTasks("gemischt", ENTRIES, seeded(7))).toHaveLength(10);
+    expect(buildTasks("gemischt", ENTRIES, ALL_UNLOCKED, seeded(7))).toHaveLength(10);
     const types = new Set(many("gemischt").map((t) => t.type));
     expect(types).toEqual(new Set(["identify", "build", "chain"]));
   });
@@ -90,7 +92,7 @@ describe("buildTasks", () => {
     for (const t of many("esse-posse")) expect(t.vocabId).toBe("esse");
     for (const t of many("verben")) expect(t.vocabId).toBe("ambulare");
     for (const t of many("dativ")) expect(["puella", "templum", "divitiae"]).toContain(t.vocabId);
-    expect(buildTasks("esse-posse", [entry(puella)], seeded(1))).toEqual([]);
+    expect(buildTasks("esse-posse", [entry(puella)], ALL_UNLOCKED, seeded(1))).toEqual([]);
   });
 
   it("Dativ: build targets are dative, chains reach the dative", () => {
@@ -110,7 +112,7 @@ describe("buildTasks", () => {
   it("Pluralwörter: no singular targets or chain steps", () => {
     const only = [entry(divitiae)];
     for (let i = 0; i < 40; i++) {
-      for (const t of buildTasks("gemischt", only, seeded(i + 1))) {
+      for (const t of buildTasks("gemischt", only, ALL_UNLOCKED, seeded(i + 1))) {
         if (t.type === "build") expect(t.key.endsWith(".pl")).toBe(true);
         if (t.type === "identify") expect(t.key.endsWith(".pl")).toBe(true);
         if (t.type === "chain") {
@@ -130,5 +132,51 @@ describe("buildTasks", () => {
     for (const t of many("gemischt")) {
       if (t.type === "build") expect(t).not.toHaveProperty("form");
     }
+  });
+});
+
+describe("ALE-100: nur freigeschaltete Merkmale", () => {
+  const before = unlockedFrom([{ skills: ["subst.nom-akk"] }]);
+  const known = featuresFor(puella, before);
+
+  it("identify counts only unlocked readings: puellae before the dative is only Nom. Pl.", () => {
+    expect(gradeIdentify(puella, "nom.pl", ["nom.pl"], known)).toMatchObject({ correct: true, expected: ["nom.pl"], solution: "„puellae“ ist Nom. Pl." });
+    expect(gradeIdentify(puella, "nom.pl", ["nom.pl", "dat.sg"], known).correct).toBe(false);
+    expect(gradeIdentify(puella, "nom.pl", ["nom.pl"], ALL_FEATURES).correct).toBe(false);
+  });
+
+  it("diagnosis and table only use unlocked features", () => {
+    const r = gradeBuild(puella, "akk.pl", "puellae", known);
+    expect(r.diagnosis).toBe("„puellae“ ist Nom. Pl. – gefragt war Akk. Pl. (puellas).");
+    expect(r.table.map((t) => t.key)).toEqual(["nom.sg", "akk.sg", "nom.pl", "akk.pl"]);
+  });
+
+  it("buildTasks: no locked topic, target, chip or word class", () => {
+    const tasks = Array.from({ length: 20 }, (_, i) => buildTasks("gemischt", ENTRIES, before, seeded(i + 1))).flat();
+    expect(tasks.length).toBeGreaterThan(0);
+    for (const t of tasks) {
+      expect(["puella", "templum", "divitiae"]).toContain(t.vocabId);
+      expect(t.skillKey).toBe("subst.nom-akk");
+      if (t.type === "identify") expect(t.chips.some((c) => c.startsWith("dat."))).toBe(false);
+      const keys = t.type === "chain" ? [t.startKey, ...t.steps.map((s) => s.key)] : [t.key];
+      expect(keys.some((k) => k.startsWith("dat."))).toBe(false);
+    }
+    expect(buildTasks("dativ", ENTRIES, before, seeded(1))).toEqual([]);
+  });
+
+  it("Dativ only (no Nom./Akk.): identify and chains stay in the dative", () => {
+    const datOnly = unlockedFrom([{ skills: ["subst.dat"] }]);
+    const tasks = Array.from({ length: 20 }, (_, i) => buildTasks("dativ", ENTRIES, datOnly, seeded(i + 1))).flat();
+    expect(tasks.length).toBeGreaterThan(0);
+    for (const t of tasks) {
+      const keys = t.type === "chain" ? [t.startKey, ...t.steps.map((s) => s.key)] : [t.key];
+      expect(keys.every((k) => k.startsWith("dat."))).toBe(true);
+      if (t.type === "identify") expect(t.chips.every((c) => c.startsWith("dat."))).toBe(true);
+    }
+  });
+
+  it("only words of unlocked declensions", () => {
+    const oOnly = unlockedFrom([{ skills: ["subst.nom-akk", "subst.dekl-o"] }]);
+    for (let i = 0; i < 20; i++) for (const t of buildTasks("nom-akk", ENTRIES, oOnly, seeded(i + 1))) expect(t.vocabId).toBe("templum");
   });
 });

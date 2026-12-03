@@ -1,5 +1,6 @@
 import {
   NOUN_KEYS,
+  NOUN_PARADIGMS,
   VERB_KEYS,
   analyze,
   describe,
@@ -13,9 +14,11 @@ import {
   type FeatureKey,
   type Lexeme,
   type NounKey,
+  type Paradigm,
   type TableRow,
   type VerbKey,
 } from "@/lib/latin/forms";
+import { IRREGULAR_VERB_PARADIGMS, REGULAR_VERB_PARADIGMS, featuresFor, featuresForParadigm, type Unlocked } from "@/lib/latin/skills";
 
 /**
  * Übungen des Formentrainers (ALE-99): Bestimmen per Chips, Bilden per Eingabe, Formenkette. Aufgaben werden
@@ -33,9 +36,12 @@ export const TOPIC_LABELS: Record<Topic, string> = {
   gemischt: "Alles gemischt",
 };
 
-/** Fertigkeiten als stabile Code-Konstanten; werden später vom Leitner-System übernommen, nie umbenennen. */
-export const SKILLS = ["verb.praesens", "verb.esse-posse", "subst.nom-akk", "subst.dat"] as const;
-export type SkillKey = (typeof SKILLS)[number];
+/**
+ * Themen-Schlüssel: die Fertigkeit, unter der eine Aufgabe in GrammarAttempt.skillKey landet (ALE-99). Stabil, nie
+ * umbenennen; alle stehen auch im Fertigkeitenkatalog (lib/latin/skills.ts, ALE-100).
+ */
+export const TOPIC_SKILLS = ["verb.praesens", "verb.esse-posse", "subst.nom-akk", "subst.dat"] as const;
+export type TopicSkill = (typeof TOPIC_SKILLS)[number];
 
 export const TASK_TYPES = ["identify", "build", "chain"] as const;
 export type TaskType = (typeof TASK_TYPES)[number];
@@ -44,23 +50,59 @@ export function isTopic(v: unknown): v is Topic {
   return typeof v === "string" && (TOPICS as readonly string[]).includes(v);
 }
 
-export function isSkill(v: unknown): v is SkillKey {
-  return typeof v === "string" && (SKILLS as readonly string[]).includes(v);
+export function isTopicSkill(v: unknown): v is TopicSkill {
+  return typeof v === "string" && (TOPIC_SKILLS as readonly string[]).includes(v);
 }
 
 export function isTaskType(v: unknown): v is TaskType {
   return typeof v === "string" && (TASK_TYPES as readonly string[]).includes(v);
 }
 
-const TOPIC_SKILL: Record<Exclude<Topic, "gemischt">, SkillKey> = {
+type SingleTopic = Exclude<Topic, "gemischt">;
+
+const TOPIC_SKILL: Record<SingleTopic, TopicSkill> = {
   dativ: "subst.dat",
   "esse-posse": "verb.esse-posse",
   verben: "verb.praesens",
   "nom-akk": "subst.nom-akk",
 };
 
+/** Thema zu einem Themen-Schlüssel (für die Prüfung im Answer-Endpunkt). */
+export function topicOfSkill(skill: TopicSkill): SingleTopic {
+  return (Object.keys(TOPIC_SKILL) as SingleTopic[]).find((t) => TOPIC_SKILL[t] === skill)!;
+}
+
+/** Merkmale, die ein Thema abfragt (Bilden, Formen beim Bestimmen). */
+function topicFeature(topic: SingleTopic, k: FeatureKey): boolean {
+  if (topic === "dativ") return k.startsWith("dat.");
+  if (topic === "nom-akk") return k.startsWith("nom.") || k.startsWith("akk.");
+  return isVerbKey(k);
+}
+
+const TOPIC_PARADIGMS: Record<SingleTopic, readonly Paradigm[]> = {
+  dativ: NOUN_PARADIGMS,
+  "nom-akk": NOUN_PARADIGMS,
+  verben: REGULAR_VERB_PARADIGMS,
+  "esse-posse": IRREGULAR_VERB_PARADIGMS,
+};
+
+const SINGLE_TOPICS = Object.keys(TOPIC_SKILL) as SingleTopic[];
+
+/**
+ * Thema verfügbar (ALE-100): mindestens eine freie Wortart des Themas mit mindestens einem freien Merkmal des Themas.
+ * "Alles gemischt", wenn eines der anderen Themen verfügbar ist.
+ */
+export function isTopicAvailable(topic: Topic, unlocked: Unlocked): boolean {
+  if (topic === "gemischt") return SINGLE_TOPICS.some((t) => isTopicAvailable(t, unlocked));
+  return TOPIC_PARADIGMS[topic].some((p) => [...featuresForParadigm(p, unlocked)].some((k) => topicFeature(topic, k)));
+}
+
+export function availableTopics(unlocked: Unlocked): Topic[] {
+  return TOPICS.filter((t) => isTopicAvailable(t, unlocked));
+}
+
 /** Passt die Fertigkeit zum Wort? (verb.praesens nur regelmäßige Verben, esse/posse nur diese, subst.* nur Substantive) */
-export function skillFits(skill: SkillKey, lex: Lexeme): boolean {
+export function skillFits(skill: TopicSkill, lex: Lexeme): boolean {
   if (skill === "verb.esse-posse") return lex.paradigm === "esse" || lex.paradigm === "posse";
   if (skill === "verb.praesens") return isVerbParadigm(lex.paradigm) && lex.paradigm !== "esse" && lex.paradigm !== "posse";
   return !isVerbParadigm(lex.paradigm);
@@ -80,7 +122,7 @@ export interface TaskWord {
 interface TaskBase {
   id: string;
   vocabId: string;
-  skillKey: SkillKey;
+  skillKey: TopicSkill;
   word: TaskWord;
 }
 
@@ -122,16 +164,19 @@ export interface TaskEntry {
 type Rng = () => number;
 const pick = <T>(items: readonly T[], rng: Rng): T => items[Math.floor(rng() * items.length) % items.length];
 
-function entriesFor(topic: Exclude<Topic, "gemischt">, entries: readonly TaskEntry[]): TaskEntry[] {
-  return entries.filter((e) => skillFits(TOPIC_SKILL[topic], e.lexeme));
+/** Merkmale des Wortes, die der Lernende kennt (ALE-100). */
+function knownKeys(lex: Lexeme, unlocked: Unlocked): FeatureKey[] {
+  const free = featuresFor(lex, unlocked);
+  return validKeys(lex).filter((k) => free.has(k));
 }
 
-/** Ziel-Merkmale je Thema (Bilden, Formen beim Bestimmen). */
-function topicKeys(topic: Exclude<Topic, "gemischt">, lex: Lexeme): FeatureKey[] {
-  const keys = validKeys(lex);
-  if (topic === "dativ") return keys.filter((k) => k.startsWith("dat."));
-  if (topic === "nom-akk") return keys.filter((k) => k.startsWith("nom.") || k.startsWith("akk."));
-  return keys;
+/** Ziel-Merkmale je Thema (Bilden, Formen beim Bestimmen), nur freigeschaltete. */
+function topicKeys(topic: SingleTopic, lex: Lexeme, unlocked: Unlocked): FeatureKey[] {
+  return knownKeys(lex, unlocked).filter((k) => topicFeature(topic, k));
+}
+
+function entriesFor(topic: SingleTopic, entries: readonly TaskEntry[], unlocked: Unlocked): TaskEntry[] {
+  return entries.filter((e) => skillFits(TOPIC_SKILL[topic], e.lexeme) && topicKeys(topic, e.lexeme, unlocked).length > 0);
 }
 
 /** Merkmale, die sich von `key` in genau einer Eigenschaft unterscheiden. */
@@ -155,10 +200,11 @@ export function changeLabel(from: FeatureKey, to: FeatureKey): string {
 
 const CHAIN_STEPS = 3;
 
-function chainFor(topic: Exclude<Topic, "gemischt">, lex: Lexeme, rng: Rng): { startKey: FeatureKey; steps: ChainStep[] } | null {
-  const keys = validKeys(lex);
+function chainFor(topic: SingleTopic, lex: Lexeme, unlocked: Unlocked, rng: Rng): { startKey: FeatureKey; steps: ChainStep[] } | null {
+  const keys = knownKeys(lex, unlocked);
   const allowed = topic === "nom-akk" ? keys.filter((k) => !k.startsWith("dat.")) : keys;
-  const startKey = keys[0];
+  if (!allowed.length) return null;
+  const startKey = allowed[0];
   const steps: ChainStep[] = [];
   let cur = startKey;
   for (let i = 0; i < CHAIN_STEPS; i++) {
@@ -176,23 +222,26 @@ function chainFor(topic: Exclude<Topic, "gemischt">, lex: Lexeme, rng: Rng): { s
   return steps.length ? { startKey, steps } : null;
 }
 
-function makeTask(topic: Exclude<Topic, "gemischt">, entry: TaskEntry, id: string, rng: Rng): Task | null {
+function makeTask(topic: SingleTopic, entry: TaskEntry, id: string, unlocked: Unlocked, rng: Rng): Task | null {
   const { lexeme: lex, word } = entry;
   const base = { id, vocabId: lex.vocabId, skillKey: TOPIC_SKILL[topic], word };
   const roll = rng();
-  const chips: readonly FeatureKey[] = isVerbParadigm(lex.paradigm) ? VERB_KEYS : NOUN_KEYS;
+  // Chips: nur Merkmale, die der Lernende kennt (ALE-100)
+  const free = featuresFor(lex, unlocked);
+  const chips: readonly FeatureKey[] = (isVerbParadigm(lex.paradigm) ? VERB_KEYS : NOUN_KEYS).filter((k) => free.has(k));
 
   if (roll < 0.2) {
-    const chain = chainFor(topic, lex, rng);
+    const chain = chainFor(topic, lex, unlocked, rng);
     if (chain) return { ...base, type: "chain", start: formOf(lex, chain.startKey)!, ...chain };
   }
   if (roll < 0.6) {
-    // Dativ: auch Fallen (z. B. -ae als Nom. Pl.) zum Bestimmen anbieten
-    const keys = topic === "dativ" && rng() < 0.4 ? validKeys(lex) : topicKeys(topic, lex);
+    // Dativ: auch Fallen (z. B. -ae als Nom. Pl.) zum Bestimmen anbieten, soweit freigeschaltet
+    const keys = topic === "dativ" && rng() < 0.4 ? knownKeys(lex, unlocked) : topicKeys(topic, lex, unlocked);
+    if (!keys.length) return null;
     const key = pick(keys, rng);
     return { ...base, type: "identify", form: formOf(lex, key)!, key, chips };
   }
-  const keys = topicKeys(topic, lex);
+  const keys = topicKeys(topic, lex, unlocked);
   if (!keys.length) return null;
   const key = pick(keys, rng);
   return { ...base, type: "build", key, label: describe(key) };
@@ -200,16 +249,17 @@ function makeTask(topic: Exclude<Topic, "gemischt">, entry: TaskEntry, id: strin
 
 export const ROUND_SIZE = 10;
 
-/** Eine Runde Aufgaben; bei "gemischt" kommt jede Aufgabe aus einem zufälligen Thema mit passenden Wörtern. */
-export function buildTasks(topic: Topic, entries: readonly TaskEntry[], rng: Rng = Math.random, count = ROUND_SIZE): Task[] {
-  const topics = (topic === "gemischt" ? (Object.keys(TOPIC_SKILL) as Exclude<Topic, "gemischt">[]) : [topic]).filter(
-    (t) => entriesFor(t, entries).length > 0,
-  );
+/**
+ * Eine Runde Aufgaben; bei "gemischt" kommt jede Aufgabe aus einem zufälligen verfügbaren Thema mit passenden Wörtern.
+ * Nur freigeschaltete Themen, Wortarten und Merkmale (ALE-100).
+ */
+export function buildTasks(topic: Topic, entries: readonly TaskEntry[], unlocked: Unlocked, rng: Rng = Math.random, count = ROUND_SIZE): Task[] {
+  const topics = (topic === "gemischt" ? SINGLE_TOPICS : [topic]).filter((t) => isTopicAvailable(t, unlocked) && entriesFor(t, entries, unlocked).length > 0);
   if (!topics.length) return [];
   const tasks: Task[] = [];
   for (let i = 0; tasks.length < count && i < count * 5; i++) {
     const t = pick(topics, rng);
-    const task = makeTask(t, pick(entriesFor(t, entries), rng), String(tasks.length + 1), rng);
+    const task = makeTask(t, pick(entriesFor(t, entries, unlocked), rng), String(tasks.length + 1), unlocked, rng);
     if (task) tasks.push(task);
   }
   return tasks;
@@ -228,26 +278,29 @@ export interface GradeOutcome {
 
 const or = (keys: readonly FeatureKey[]) => keys.map(describe).join(" oder ");
 
-/** Bestimmen: richtig nur, wenn genau alle gültigen Bestimmungen angetippt sind. */
-export function gradeIdentify(lex: Lexeme, key: FeatureKey, chosen: readonly string[]): GradeOutcome {
+/**
+ * Bestimmen: richtig nur, wenn genau alle gültigen Bestimmungen angetippt sind – gezählt werden nur freigeschaltete
+ * (`known` = `featuresFor(lex, unlocked)`, ALE-100): puellae vor dem Dativ ist nur Nom. Pl.
+ */
+export function gradeIdentify(lex: Lexeme, key: FeatureKey, chosen: readonly string[], known: ReadonlySet<FeatureKey>): GradeOutcome {
   const form = formOf(lex, key) ?? "";
-  const expected = analyze(form, [lex]).map((a) => a.key);
+  const expected = analyze(form, [lex], known).map((a) => a.key);
   const given = new Set(chosen);
   const correct = given.size === expected.length && expected.every((k) => given.has(k));
-  return { correct, expected, solution: `„${form}“ ist ${or(expected)}`, diagnosis: null, table: formTable(lex) };
+  return { correct, expected, solution: `„${form}“ ist ${or(expected)}`, diagnosis: null, table: formTable(lex, known) };
 }
 
 /** Bilden (auch ein Schritt der Formenkette): Vergleich ohne Längenzeichen, Groß-/Kleinschreibung egal. */
-export function gradeBuild(lex: Lexeme, key: FeatureKey, input: string): GradeOutcome {
+export function gradeBuild(lex: Lexeme, key: FeatureKey, input: string, known: ReadonlySet<FeatureKey>): GradeOutcome {
   const expected = formOf(lex, key) ?? "";
   const given = plain(input);
   const correct = !!given && given === expected;
   let diagnosis: string | null = null;
   if (!correct && given) {
-    const other = analyze(given, [lex]).map((a) => a.key);
+    const other = analyze(given, [lex], known).map((a) => a.key);
     if (other.length) diagnosis = `„${given}“ ist ${or(other)} – gefragt war ${describe(key)} (${expected}).`;
   }
-  return { correct, expected, solution: expected, diagnosis, table: formTable(lex) };
+  return { correct, expected, solution: expected, diagnosis, table: formTable(lex, known) };
 }
 
 export function isFeatureKey(v: unknown): v is VerbKey | NounKey {

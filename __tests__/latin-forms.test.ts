@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { SPRINT_FEATURES, analyze, describe as label, formTable, generate, type FeatureKey, type Lexeme } from "@/lib/latin/forms";
+import { ALL_FEATURES, analyze, describe as label, formTable, generate, type FeatureKey, type Lexeme } from "@/lib/latin/forms";
 
 /** ALE-99: Generator und analyze, mit eigenen Beispielwörtern. Formen ohne Längenzeichen. */
 const lex = (paradigm: Lexeme["paradigm"], stem: string, lemma: string, flags: Lexeme["flags"] = [], vocabId = lemma): Lexeme => ({ vocabId, paradigm, stem, lemma, flags });
@@ -74,7 +74,7 @@ describe("analyze", () => {
 
   it("filters by unlocked features", () => {
     expect(keysOf("dominae", [domina], new Set<FeatureKey>(["nom.pl"]))).toEqual(["nom.pl"]);
-    expect([...SPRINT_FEATURES]).toHaveLength(12);
+    expect([...ALL_FEATURES]).toHaveLength(12);
   });
 });
 

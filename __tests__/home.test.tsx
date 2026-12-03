@@ -11,9 +11,14 @@ function json(body: unknown) {
 
 const ALL = { languages: ["latein", "englisch", "franzoesisch"] };
 
-/** /api/me (Fächer, ALE-97) und /api/overview bekommen je eine eigene Antwort; ein Response-Body ist nur einmal lesbar. */
-function respond(fetchMock: ReturnType<typeof vi.fn>, body: unknown, me: unknown = ALL) {
-  fetchMock.mockImplementation(async (url: string) => json(url === "/api/me" ? me : body));
+const ALL_TOPICS = ["dativ", "esse-posse", "verben", "nom-akk", "gemischt"];
+
+/**
+ * /api/me (Fächer, ALE-97), /api/grammar/topics (freigeschaltete Themen, ALE-100) und /api/overview bekommen je eine
+ * eigene Antwort; ein Response-Body ist nur einmal lesbar.
+ */
+function respond(fetchMock: ReturnType<typeof vi.fn>, body: unknown, me: unknown = ALL, topics: string[] = ALL_TOPICS) {
+  fetchMock.mockImplementation(async (url: string) => json(url === "/api/me" ? me : url === "/api/grammar/topics" ? { topics } : body));
 }
 
 const overview = (streak: { current: number; longest: number; practicedToday: boolean }, total = 0) => ({
@@ -120,6 +125,24 @@ describe("Home: Einprägen and Abfragen (ALE-96)", () => {
     expect(within(card).getByRole("link", { name: "Alle Themen" })).toHaveAttribute("href", "/grammatik");
     fireEvent.click(screen.getByRole("tab", { name: "Englisch" }));
     expect(await screen.findByText("Abfragen (Karteikasten)")).toBeInTheDocument();
+    expect(screen.queryByTestId("grammar-card")).not.toBeInTheDocument();
+  });
+
+  it("ALE-100: the grammar card only offers unlocked topics and is hidden without any", async () => {
+    respond(fetchMock, withLessons, ALL, ["nom-akk", "gemischt"]);
+    const { unmount } = render(<Home />);
+    const card = await screen.findByTestId("grammar-card");
+    expect(within(card).getAllByRole("link").map((l) => l.textContent)).toEqual(["Alle Themen"]);
+    unmount();
+    respond(fetchMock, withLessons, ALL, ["dativ", "gemischt"]);
+    const second = render(<Home />);
+    const card2 = await screen.findByTestId("grammar-card");
+    expect(within(card2).getAllByRole("link").map((l) => l.textContent)).toEqual(["Dativ", "Alle Themen"]);
+    second.unmount();
+    respond(fetchMock, withLessons, ALL, []);
+    render(<Home />);
+    expect(await screen.findByText("Abfragen (Karteikasten)")).toBeInTheDocument();
+    expect(fetchMock.mock.calls.map((c) => c[0])).toContain("/api/grammar/topics");
     expect(screen.queryByTestId("grammar-card")).not.toBeInTheDocument();
   });
 

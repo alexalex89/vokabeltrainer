@@ -21,8 +21,8 @@ export type VerbKey = (typeof VERB_KEYS)[number];
 export type NounKey = (typeof NOUN_KEYS)[number];
 export type FeatureKey = VerbKey | NounKey;
 
-/** Im Sprint ist alles freigeschaltet, was L1–L4 umfasst (keine Zuordnung zu Lektionen). */
-export const SPRINT_FEATURES: ReadonlySet<FeatureKey> = new Set<FeatureKey>([...VERB_KEYS, ...NOUN_KEYS]);
+/** Alle Merkmale; was ein Lernender davon sieht, bestimmt die Freischaltung (lib/latin/skills.ts, ALE-100). */
+export const ALL_FEATURES: ReadonlySet<FeatureKey> = new Set<FeatureKey>([...VERB_KEYS, ...NOUN_KEYS]);
 
 export interface Lexeme {
   vocabId: string;
@@ -125,7 +125,7 @@ export interface Analysis {
  * Abweichend von der Skizze `analyze(form, unlockedFeatures)` im Issue braucht die Funktion die Kandidaten,
  * weil es keinen Wortbestand im Code gibt: z. B. dominīs → Dat. Pl. des a- und des o-Wortes.
  */
-export function analyze(form: string, lexemes: readonly Lexeme[], unlocked: ReadonlySet<FeatureKey> = SPRINT_FEATURES): Analysis[] {
+export function analyze(form: string, lexemes: readonly Lexeme[], unlocked: ReadonlySet<FeatureKey> = ALL_FEATURES): Analysis[] {
   const given = plain(form);
   if (!given) return [];
   const out: Analysis[] = [];
@@ -167,7 +167,9 @@ export interface TableRow {
   form: string;
 }
 
-/** Formentabelle für die Erklärung nach einem Fehler. */
-export function formTable(lex: Lexeme): TableRow[] {
-  return generate(lex).map((f) => ({ key: f.key, label: describe(f.key), form: f.form }));
+/** Formentabelle für die Erklärung nach einem Fehler, nur mit freigeschalteten Merkmalen. */
+export function formTable(lex: Lexeme, unlocked: ReadonlySet<FeatureKey> = ALL_FEATURES): TableRow[] {
+  return generate(lex)
+    .filter((f) => unlocked.has(f.key))
+    .map((f) => ({ key: f.key, label: describe(f.key), form: f.form }));
 }
