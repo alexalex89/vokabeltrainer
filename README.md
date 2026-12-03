@@ -42,7 +42,7 @@ Fehlerliste, Statistik und Lernserie sowie Foto- und CSV-Import.
   pro Deklination bzw. Konjugation (Neutra eigene Tabelle) ein festes Beispielwort aus dem Code
   (`lib/latin/patterns.ts`), die Formen erzeugt der Generator, Stamm und Endung getrennt (außer
   esse/posse). **Grammatik einer Lektion** (`/grammatik/lektion`, Startseite „Grammatik ansehen“):
-  was eine Latein-Lektion gegenüber den Lektionen davor neu einführt – Regeln, Mustertabellen mit
+  was eine Latein-Lektion gegenüber den Lektionen davor im selben Buch neu einführt – Regeln, Mustertabellen mit
   markierten neuen Zeilen, bis zu drei Wörter der Lektion mit Formentabelle und „Jetzt üben“ zu den
   passenden Themen. Überall nur freigeschaltete Grammatik, auch in der API.
 - **Lernserie:** aufeinanderfolgende Tage mit mindestens einer Antwort (Vokabeln oder Formentrainer), über alle Sprachen. Wer heute
