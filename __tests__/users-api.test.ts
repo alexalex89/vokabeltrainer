@@ -11,6 +11,7 @@ const mockPrisma = vi.hoisted(() => ({
   progress: { findMany: vi.fn(), deleteMany: vi.fn() },
   attempt: { groupBy: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn() },
   grammarAttempt: { groupBy: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn() },
+  grammarProgress: { deleteMany: vi.fn() },
   lessonRelease: { upsert: vi.fn(), deleteMany: vi.fn() },
   $transaction: vi.fn(),
 }));
@@ -246,12 +247,15 @@ describe("DELETE /api/users/[id]/progress", () => {
     mockPrisma.progress.deleteMany.mockReturnValue("p");
     mockPrisma.attempt.deleteMany.mockReturnValue("a");
     mockPrisma.grammarAttempt.deleteMany.mockReturnValue("g");
+    mockPrisma.grammarProgress.deleteMany.mockReturnValue("gp");
     expect((await RESET(makeReq("/x"), params({ id: "u1" }))).status).toBe(204);
     expect(mockPrisma.progress.deleteMany).toHaveBeenCalledWith({ where: { userId: "u1" } });
     expect(mockPrisma.attempt.deleteMany).toHaveBeenCalledWith({ where: { userId: "u1" } });
     // ALE-99: Formentrainer-Antworten gehören zum Lernstand
     expect(mockPrisma.grammarAttempt.deleteMany).toHaveBeenCalledWith({ where: { userId: "u1" } });
-    expect(mockPrisma.$transaction).toHaveBeenCalledWith(["p", "a", "g"]);
+    // ALE-101: Lernstand pro Fertigkeit ebenso
+    expect(mockPrisma.grammarProgress.deleteMany).toHaveBeenCalledWith({ where: { userId: "u1" } });
+    expect(mockPrisma.$transaction).toHaveBeenCalledWith(["p", "a", "g", "gp"]);
     expect(mockPrisma.lessonRelease.deleteMany).not.toHaveBeenCalled();
     expect(mockPrisma.user.delete).not.toHaveBeenCalled();
   });

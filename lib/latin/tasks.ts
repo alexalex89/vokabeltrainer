@@ -161,11 +161,11 @@ export interface TaskEntry {
   word: TaskWord;
 }
 
-type Rng = () => number;
-const pick = <T>(items: readonly T[], rng: Rng): T => items[Math.floor(rng() * items.length) % items.length];
+export type Rng = () => number;
+export const pick = <T>(items: readonly T[], rng: Rng): T => items[Math.floor(rng() * items.length) % items.length];
 
 /** Merkmale des Wortes, die der Lernende kennt (ALE-100). */
-function knownKeys(lex: Lexeme, unlocked: Unlocked): FeatureKey[] {
+export function knownKeys(lex: Lexeme, unlocked: Unlocked): FeatureKey[] {
   const free = featuresFor(lex, unlocked);
   return validKeys(lex).filter((k) => free.has(k));
 }
@@ -222,13 +222,17 @@ function chainFor(topic: SingleTopic, lex: Lexeme, unlocked: Unlocked, rng: Rng)
   return steps.length ? { startKey, steps } : null;
 }
 
+/** Chips beim Bestimmen: nur Merkmale der Wortart, die der Lernende kennt (ALE-100). */
+export function chipsFor(lex: Lexeme, unlocked: Unlocked): readonly FeatureKey[] {
+  const free = featuresFor(lex, unlocked);
+  return (isVerbParadigm(lex.paradigm) ? VERB_KEYS : NOUN_KEYS).filter((k) => free.has(k));
+}
+
 function makeTask(topic: SingleTopic, entry: TaskEntry, id: string, unlocked: Unlocked, rng: Rng): Task | null {
   const { lexeme: lex, word } = entry;
   const base = { id, vocabId: lex.vocabId, skillKey: TOPIC_SKILL[topic], word };
   const roll = rng();
-  // Chips: nur Merkmale, die der Lernende kennt (ALE-100)
-  const free = featuresFor(lex, unlocked);
-  const chips: readonly FeatureKey[] = (isVerbParadigm(lex.paradigm) ? VERB_KEYS : NOUN_KEYS).filter((k) => free.has(k));
+  const chips = chipsFor(lex, unlocked);
 
   if (roll < 0.2) {
     const chain = chainFor(topic, lex, unlocked, rng);

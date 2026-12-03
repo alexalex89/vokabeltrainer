@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CLASSIFIER_VERSION, REASONS, classifyLatin, fingerprint, parseHeadword, type LatinVocab } from "@/lib/latin/classify";
+import { CLASSIFIER_VERSION, REASONS, classifyLatin, fingerprint, parseHeadword, suggestStem, type LatinVocab } from "@/lib/latin/classify";
 
 /** ALE-99: Klassifikation mit eigenen Beispielwörtern (keine Buchliste). */
 const verb = (term: string, stemForms: string | null): LatinVocab => ({ term, stemForms, genitive: null, genus: null, wordType: "verb" });
@@ -160,5 +160,35 @@ describe("fingerprint", () => {
       expect(fingerprint({ ...v, ...change })).not.toBe(fp);
     }
     expect(CLASSIFIER_VERSION).toBeGreaterThan(0);
+  });
+});
+
+describe("suggestStem (ALE-101: Vorschlag beim Bestätigen)", () => {
+  const verb = (term: string, stemForms: string | null = null) => ({ term, stemForms, genitive: null, genus: null, wordType: "verb" });
+  const noun = (term: string, genitive: string | null = null, genus: string | null = null) => ({ term, stemForms: null, genitive, genus, wordType: "noun" });
+
+  it("verbs: infinitive without its ending, esse compounds give the prefix", () => {
+    expect(suggestStem(verb("laudāre"), "conj-a", [])).toBe("laud");
+    expect(suggestStem(verb("monēre"), "conj-e", [])).toBe("mon");
+    expect(suggestStem(verb("audīre"), "conj-i", [])).toBe("aud");
+    expect(suggestStem(verb("legere"), "conj-kons", [])).toBe("leg");
+    expect(suggestStem(verb("capere"), "conj-kons-i", [])).toBe("cap");
+    expect(suggestStem(verb("adesse"), "esse", [])).toBe("ad");
+    expect(suggestStem(verb("posse"), "posse", [])).toBe("");
+    expect(suggestStem(verb("laudāre"), "conj-e", [])).toBeNull();
+  });
+
+  it("nouns: from a written-out genitive first, else from the headword", () => {
+    expect(suggestStem(noun("rēx", "rēgis", "m"), "decl-kons", [])).toBe("reg");
+    expect(suggestStem(noun("rēx", null, "m"), "decl-kons", [])).toBeNull();
+    expect(suggestStem(noun("agricola", null, "m"), "decl-a", [])).toBe("agricol");
+    expect(suggestStem(noun("thermae", null, "f"), "decl-a", ["pluralOnly"])).toBe("therm");
+    expect(suggestStem(noun("hortus"), "decl-o", [])).toBe("hort");
+    expect(suggestStem(noun("templum"), "decl-o", ["neuter"])).toBe("templ");
+    expect(suggestStem(noun("ager", "agrī", "m"), "decl-o", [])).toBe("agr");
+    expect(suggestStem(noun("puer", null, "m"), "decl-o", [])).toBe("puer");
+    expect(suggestStem(noun("līberī", null, "m"), "decl-o", ["pluralOnly"])).toBe("liber");
+    expect(suggestStem(noun("parentēs", null, "m"), "decl-kons", ["pluralOnly"])).toBe("parent");
+    expect(suggestStem(noun("hortus"), "decl-a", [])).toBeNull();
   });
 });

@@ -87,7 +87,7 @@ function lessonFacts(l: { releasedToAll: boolean; textbook: { language: string }
   return { language: l.textbook.language, releasedToAll: l.releasedToAll, classIds: l.classReleases.map((c) => c.classId) };
 }
 
-/** Löscht den Lernstand eines Benutzers (Fächer, Zähler, Antworten inkl. Formentrainer). Freigaben bleiben. Der Platzhalter verschwindet ganz. */
+/** Löscht den Lernstand eines Benutzers (Fächer, Zähler, Antworten inkl. Formentrainer und Lernstand pro Fertigkeit, ALE-101). Freigaben bleiben. Der Platzhalter verschwindet ganz. */
 export async function resetUser(id: string): Promise<boolean> {
   const user = await prisma.user.findUnique({ where: { id }, select: { remoteUser: true } });
   if (!user) return false;
@@ -99,6 +99,7 @@ export async function resetUser(id: string): Promise<boolean> {
     prisma.progress.deleteMany({ where: { userId: id } }),
     prisma.attempt.deleteMany({ where: { userId: id } }),
     prisma.grammarAttempt.deleteMany({ where: { userId: id } }),
+    prisma.grammarProgress.deleteMany({ where: { userId: id } }),
   ]);
   return true;
 }
@@ -109,6 +110,7 @@ export async function resetAll(): Promise<void> {
     prisma.progress.deleteMany({}),
     prisma.attempt.deleteMany({}),
     prisma.grammarAttempt.deleteMany({}),
+    prisma.grammarProgress.deleteMany({}),
     prisma.user.deleteMany({ where: { remoteUser: null } }),
   ]);
 }
@@ -125,14 +127,18 @@ export async function assignLegacy(targetId: string): Promise<AssignResult> {
     if (!legacy) return "no-legacy";
     if (!target) return "no-user";
     if (target.remoteUser === null) return "is-legacy";
-    const [progress, attempts, grammar] = await Promise.all([
+    const [progress, attempts, grammar, grammarProgress] = await Promise.all([
       tx.progress.count({ where: { userId: targetId } }),
       tx.attempt.count({ where: { userId: targetId } }),
       tx.grammarAttempt.count({ where: { userId: targetId } }),
+      tx.grammarProgress.count({ where: { userId: targetId } }),
     ]);
-    if (progress > 0 || attempts > 0 || grammar > 0) return "has-progress";
+    if (progress > 0 || attempts > 0 || grammar > 0 || grammarProgress > 0) return "has-progress";
     await tx.progress.updateMany({ where: { userId: LEGACY_USER_ID }, data: { userId: targetId } });
     await tx.attempt.updateMany({ where: { userId: LEGACY_USER_ID }, data: { userId: targetId } });
+    // Formentrainer (ALE-99/ALE-101) mitnehmen, sonst löscht das Entfernen des Platzhalters sie per Cascade
+    await tx.grammarAttempt.updateMany({ where: { userId: LEGACY_USER_ID }, data: { userId: targetId } });
+    await tx.grammarProgress.updateMany({ where: { userId: LEGACY_USER_ID }, data: { userId: targetId } });
     await tx.user.delete({ where: { id: LEGACY_USER_ID } });
     return "ok";
   });

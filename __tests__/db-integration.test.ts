@@ -272,6 +272,13 @@ describe("database integration", () => {
     expect(await prisma.grammarAttempt.findMany({ where: { userId: user.id }, select: { skillKey: true, taskType: true, vocabId: true, features: true, correct: true } })).toEqual([
       { skillKey: "subst.dat", taskType: "build", vocabId: victor.id, features: { key: "dat.pl", answer: "victoribus" }, correct: true },
     ]);
+    // ALE-101: Lernstand der getroffenen Fertigkeiten im Modus „bilden“ (Kasus + Deklination)
+    const progressOf = () =>
+      prisma.grammarProgress.findMany({ where: { userId: user.id }, select: { skillKey: true, mode: true, box: true, correctCount: true, wrongCount: true }, orderBy: [{ mode: "asc" }, { skillKey: "asc" }] });
+    expect(await progressOf()).toEqual([
+      { skillKey: "subst.dat", mode: "bilden", box: 2, correctCount: 1, wrongCount: 0 },
+      { skillKey: "subst.dekl-kons", mode: "bilden", box: 2, correctCount: 1, wrongCount: 0 },
+    ]);
 
     // Lernserie zählt die Grammatik-Antwort
     const { GET: overview } = await import("@/app/api/overview/route");
@@ -285,16 +292,43 @@ describe("database integration", () => {
 
     // Zurücksetzen löscht die Grammatik-Antworten; Vokabel löschen setzt vocabId auf null bzw. löscht die Klassifikation
     await post({ vocabId: puella.id, taskType: "identify", skillKey: "subst.dat", key: "dat.sg", answer: ["dat.sg", "nom.pl"] });
+    // ALE-101: mehrdeutige Form – beide Kasus und die a-Deklination im Modus „erkennen“
+    expect((await progressOf()).filter((p) => p.mode === "erkennen")).toEqual([
+      { skillKey: "subst.dat", mode: "erkennen", box: 2, correctCount: 1, wrongCount: 0 },
+      { skillKey: "subst.dekl-a", mode: "erkennen", box: 2, correctCount: 1, wrongCount: 0 },
+      { skillKey: "subst.nom", mode: "erkennen", box: 2, correctCount: 1, wrongCount: 0 },
+    ]);
+    // derselbe Tag: kein zweiter Aufstieg, ein Fehler setzt auf Fach 1
+    await post({ vocabId: victor.id, taskType: "build", skillKey: "subst.dat", key: "dat.pl", answer: "victoribus" });
+    await post({ vocabId: victor.id, taskType: "build", skillKey: "subst.dat", key: "dat.sg", answer: "victore" });
+    expect((await progressOf()).filter((p) => p.mode === "bilden")).toEqual([
+      { skillKey: "subst.dat", mode: "bilden", box: 1, correctCount: 2, wrongCount: 1 },
+      { skillKey: "subst.dekl-kons", mode: "bilden", box: 1, correctCount: 2, wrongCount: 1 },
+    ]);
     await prisma.vocab.delete({ where: { id: puella.id } });
     expect(await prisma.latinLexeme.findUnique({ where: { vocabId: puella.id } })).toBeNull();
     expect(await prisma.grammarAttempt.count({ where: { userId: user.id, vocabId: null } })).toBe(1);
     const { DELETE: resetUser } = await import("@/app/api/users/[id]/progress/route");
     expect((await resetUser(makeReq("/x"), params({ id: user.id }))).status).toBe(204);
     expect(await prisma.grammarAttempt.count({ where: { userId: user.id } })).toBe(0);
+    expect(await prisma.grammarProgress.count({ where: { userId: user.id } })).toBe(0);
 
     await post({ vocabId: victor.id, taskType: "build", skillKey: "subst.dat", key: "dat.pl", answer: "x" });
+    expect(await prisma.grammarProgress.count()).toBeGreaterThan(0);
     const { DELETE: resetAll } = await import("@/app/api/users/progress/route");
     expect((await resetAll()).status).toBe(204);
     expect(await prisma.grammarAttempt.count()).toBe(0);
+    expect(await prisma.grammarProgress.count()).toBe(0);
+  });
+
+  it("ALE-101: assigning the placeholder takes its form-trainer answers and progress along", async () => {
+    const target = await prisma.user.create({ data: { remoteUser: "user-g2", displayName: "G2" } });
+    await prisma.user.create({ data: { id: "legacy", remoteUser: null, displayName: "Bisheriger Lernstand" } });
+    await prisma.grammarAttempt.create({ data: { userId: "legacy", skillKey: "subst.dat", taskType: "build", correct: true } });
+    await prisma.grammarProgress.create({ data: { userId: "legacy", skillKey: "subst.dat", mode: "bilden", box: 3 } });
+    const { POST: assign } = await import("@/app/api/users/[id]/legacy/route");
+    expect((await assign(makeReq("/x", { method: "POST" }), params({ id: target.id }))).status).toBe(204);
+    expect(await prisma.grammarAttempt.count({ where: { userId: target.id } })).toBe(1);
+    expect(await prisma.grammarProgress.findMany({ where: { userId: target.id }, select: { skillKey: true, mode: true, box: true } })).toEqual([{ skillKey: "subst.dat", mode: "bilden", box: 3 }]);
   });
 });

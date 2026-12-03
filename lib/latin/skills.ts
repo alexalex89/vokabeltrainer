@@ -129,3 +129,51 @@ export function featuresForParadigm(paradigm: Paradigm, unlocked: Unlocked): Rea
 export function featuresFor(lex: Lexeme, unlocked: Unlocked): ReadonlySet<FeatureKey> {
   return featuresForParadigm(lex.paradigm, unlocked);
 }
+
+/**
+ * Leitner-Einheiten (ALE-101): die feinen Fertigkeiten, jeweils × Modus erkennen/bilden. Die Sammel-Schlüssel
+ * `subst.nom-akk` und `verb.praesens` sind Obermengen anderer Fertigkeiten; sie bleiben Themen-Schlüssel in
+ * GrammarAttempt.skillKey, bekommen aber keinen eigenen Lernstand.
+ */
+export const COLLECTIVE_SKILL_KEYS = ["subst.nom-akk", "verb.praesens"] as const satisfies readonly SkillKey[];
+export type LeitnerSkillKey = Exclude<SkillKey, (typeof COLLECTIVE_SKILL_KEYS)[number]>;
+
+export const LEITNER_SKILL_KEYS: readonly LeitnerSkillKey[] = SKILL_KEYS.filter(
+  (k): k is LeitnerSkillKey => !(COLLECTIVE_SKILL_KEYS as readonly string[]).includes(k),
+);
+
+export function isLeitnerSkillKey(v: unknown): v is LeitnerSkillKey {
+  return typeof v === "string" && (LEITNER_SKILL_KEYS as readonly string[]).includes(v);
+}
+
+const isIrregular = (p: Paradigm) => (IRREGULAR_VERB_PARADIGMS as readonly string[]).includes(p);
+
+/**
+ * Fertigkeiten, die eine Antwort trifft (ALE-101): die Fertigkeit der Wortart (Deklination, Konjugation, esse/posse)
+ * und die Fertigkeiten der abgefragten Merkmale (Kasus bzw. Person) – Merkmals-Fertigkeiten nur bei Substantiven und
+ * regelmäßigen Verben, esse/posse laufen nur über `verb.esse-posse` (wie `featuresForParadigm`). Katalog-Reihenfolge.
+ */
+export function skillsFor(lex: Pick<Lexeme, "paradigm">, keys: readonly FeatureKey[]): LeitnerSkillKey[] {
+  return LEITNER_SKILL_KEYS.filter((key) => {
+    const skill = BY_KEY.get(key)!;
+    if (skill.paradigms.length) return skill.paradigms.includes(lex.paradigm);
+    if (isIrregular(lex.paradigm)) return false;
+    const kindKeys: readonly FeatureKey[] = (VERB_PARADIGMS as readonly string[]).includes(lex.paradigm) ? VERB_KEYS : NOUN_KEYS;
+    return keys.some((k) => kindKeys.includes(k) && skill.features.includes(k));
+  });
+}
+
+/**
+ * Hat die Fertigkeit für den Lernenden Lernstand? Wortart-Fertigkeiten, wenn eine ihrer Wortarten frei ist, Merkmals-
+ * Fertigkeiten, wenn eines ihrer Merkmale frei ist. So zählen auch Freischaltungen über die Rückfallregel und über
+ * Sammel-Schlüssel, ohne dass die Lektion die feinen Schlüssel anhaken muss.
+ */
+export function leitnerSkillUnlocked(key: LeitnerSkillKey, unlocked: Unlocked): boolean {
+  const skill = BY_KEY.get(key)!;
+  if (skill.paradigms.length) return skill.paradigms.some((p) => unlocked.paradigms.has(p));
+  return skill.features.some((f) => unlocked.features.has(f));
+}
+
+export function unlockedSkillsFor(lex: Pick<Lexeme, "paradigm">, keys: readonly FeatureKey[], unlocked: Unlocked): LeitnerSkillKey[] {
+  return skillsFor(lex, keys).filter((k) => leitnerSkillUnlocked(k, unlocked));
+}

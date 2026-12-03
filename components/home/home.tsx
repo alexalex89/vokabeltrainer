@@ -13,7 +13,7 @@ import type { Streak } from "@/lib/stats";
 import { LANGUAGE_LABELS, type Language } from "@/lib/types";
 import { NO_SUBJECTS_MESSAGE, useLearnerLanguages } from "@/components/learner-languages";
 import { cn } from "@/lib/utils";
-import { QUICK_TOPICS, topicHref, useGrammarTopics } from "@/components/grammar/grammar-trainer";
+import { DUE, DUE_LABEL, QUICK_TOPICS, topicHref, useGrammarTopics } from "@/components/grammar/grammar-trainer";
 import { TOPIC_LABELS } from "@/lib/latin/tasks";
 
 interface Overview {
@@ -155,6 +155,10 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
               </CardHeader>
               <CardContent className="space-y-3">
                 <p className="text-sm text-muted-foreground">Formen bestimmen, bilden und umformen – mit den Wörtern deiner Lektionen.</p>
+                {/* ALE-101: Wiederholen nach Lernstand pro Fertigkeit */}
+                <Button asChild className="h-11 w-full md:h-9">
+                  <Link href={topicHref(DUE)}>{DUE_LABEL}</Link>
+                </Button>
                 {quickTopics.length > 0 && (
                   <div className="grid grid-cols-2 gap-2">
                     {quickTopics.map((t) => (

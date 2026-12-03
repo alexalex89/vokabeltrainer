@@ -3,12 +3,14 @@ import { as, jsonReq, makeReq, params } from "./helpers";
 import { fingerprint } from "@/lib/latin/classify";
 
 const mockPrisma = vi.hoisted(() => ({
-  vocab: { findMany: vi.fn(), findFirst: vi.fn() },
+  vocab: { findMany: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn() },
   lesson: { findUnique: vi.fn(), findMany: vi.fn() },
   lessonSkill: { upsert: vi.fn(), deleteMany: vi.fn() },
   latinLexeme: { findMany: vi.fn(), upsert: vi.fn() },
   grammarAttempt: { create: vi.fn() },
+  grammarProgress: { findMany: vi.fn(), upsert: vi.fn() },
   user: { upsert: vi.fn(), findUnique: vi.fn() },
+  $transaction: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 
@@ -16,6 +18,10 @@ import { GET as TASKS } from "@/app/api/grammar/tasks/route";
 import { POST as ANSWER } from "@/app/api/grammar/answer/route";
 import { GET as REPORT } from "@/app/api/lessons/[id]/grammar/route";
 import { GET as TOPICS } from "@/app/api/grammar/topics/route";
+import { GET as DUE } from "@/app/api/grammar/due/route";
+import { PUT as CONFIRM } from "@/app/api/vocabs/[id]/lexeme/route";
+import { GET as LOOKUP } from "@/app/api/grammar/lookup/route";
+import { ADMIN_CHANGED_REASON } from "@/lib/latin/lexemes";
 import { GET as LESSON_SKILLS } from "@/app/api/lessons/[id]/skills/route";
 import { PUT as SKILL_ON, DELETE as SKILL_OFF } from "@/app/api/lessons/[id]/skills/[skillKey]/route";
 
@@ -48,6 +54,9 @@ beforeEach(() => {
   mockPrisma.latinLexeme.findMany.mockResolvedValue([]);
   mockPrisma.latinLexeme.upsert.mockResolvedValue({});
   mockPrisma.grammarAttempt.create.mockResolvedValue({});
+  mockPrisma.grammarProgress.findMany.mockResolvedValue([]);
+  mockPrisma.grammarProgress.upsert.mockResolvedValue({});
+  mockPrisma.$transaction.mockImplementation(async (fn: (tx: typeof mockPrisma) => unknown) => fn(mockPrisma));
   // Standard: keine Lektion mit Fertigkeiten → Übergang, alles frei wie vor ALE-100
   mockPrisma.lesson.findMany.mockResolvedValue([]);
 });
@@ -127,6 +136,40 @@ describe("POST /api/grammar/answer", () => {
     });
   });
 
+  it("ALE-101: writes the progress of all hit skills in the task's mode, inside the transaction", async () => {
+    await answer({ vocabId: "v1", taskType: "identify", skillKey: "subst.dat", key: "dat.sg", answer: ["dat.sg"] });
+    expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
+    // mehrdeutige Form puellae: Dat. Sg. und Nom. Pl. – ein Fehler trifft beide Kasus und die a-Deklination
+    const upserts = mockPrisma.grammarProgress.upsert.mock.calls.map((c) => c[0]);
+    expect(upserts.map((u) => u.where.userId_skillKey_mode)).toEqual([
+      { userId: "u1", skillKey: "subst.nom", mode: "erkennen" },
+      { userId: "u1", skillKey: "subst.dat", mode: "erkennen" },
+      { userId: "u1", skillKey: "subst.dekl-a", mode: "erkennen" },
+    ]);
+    expect(upserts[0].create).toMatchObject({ box: 1, wrongCount: 1, correctCount: 0, lastWrongAt: expect.any(Date) });
+  });
+
+  it("ALE-101: build from the topic choice counts for bilden even while erkennen is in box 1", async () => {
+    mockPrisma.grammarProgress.findMany.mockResolvedValue([]);
+    await answer({ vocabId: "v1", taskType: "build", skillKey: "subst.dat", key: "dat.pl", answer: "puellis" });
+    const upserts = mockPrisma.grammarProgress.upsert.mock.calls.map((c) => c[0]);
+    expect(upserts.map((u) => [u.where.userId_skillKey_mode.skillKey, u.where.userId_skillKey_mode.mode])).toEqual([
+      ["subst.dat", "bilden"],
+      ["subst.dekl-a", "bilden"],
+    ]);
+    expect(upserts[0].create).toMatchObject({ box: 2, correctCount: 1 });
+    expect(mockPrisma.grammarProgress.findMany).toHaveBeenCalledWith({ where: { userId: "u1", mode: "bilden", skillKey: { in: ["subst.dat", "subst.dekl-a"] } } });
+  });
+
+  it("ALE-101: existing progress is moved on, not reset", async () => {
+    mockPrisma.grammarProgress.findMany.mockResolvedValue([
+      { userId: "u1", skillKey: "subst.dat", mode: "bilden", box: 3, correctCount: 4, wrongCount: 1, lastAskedAt: new Date("2020-01-01T10:00:00Z"), lastWrongAt: null },
+    ]);
+    await answer({ vocabId: "v1", taskType: "chain", skillKey: "subst.dat", key: "dat.pl", answer: "puellis" });
+    const dat = mockPrisma.grammarProgress.upsert.mock.calls.map((c) => c[0]).find((u) => u.where.userId_skillKey_mode.skillKey === "subst.dat");
+    expect(dat.update).toMatchObject({ box: 4, correctCount: 5, wrongCount: 1 });
+  });
+
   it("partial identify is wrong", async () => {
     const body = await (await answer({ vocabId: "v1", taskType: "identify", skillKey: "subst.dat", key: "dat.sg", answer: ["dat.sg"] })).json();
     expect(body.correct).toBe(false);
@@ -197,8 +240,8 @@ describe("GET /api/lessons/[id]/grammar", () => {
       usable: 1,
       other: 1,
       skipped: [
-        { id: "v3", term: "victor", status: "unsure", reason: "Genitiv fehlt" },
-        { id: "v6", term: "aqua frīgida", status: "excluded", reason: "Ausdruck aus mehreren Wörtern" },
+        { id: "v3", term: "victor", status: "unsure", reason: "Genitiv fehlt", wordType: "noun", genus: "m", genitive: null, stemForms: null },
+        { id: "v6", term: "aqua frīgida", status: "excluded", reason: "Ausdruck aus mehreren Wörtern", wordType: "noun", genus: "f", genitive: null, stemForms: null },
       ],
     });
     expect(mockPrisma.vocab.findMany.mock.calls[0][0].where).toEqual({ lessonId: "l1" });
@@ -327,5 +370,155 @@ describe("ALE-100: /api/lessons/[id]/skills", () => {
     expect(await off.json()).toEqual({ skills: [] });
     expect(mockPrisma.lessonSkill.deleteMany).toHaveBeenCalledWith({ where: { lessonId: "l1", skillKey: "subst.dat" } });
     expect((await SKILL_ON(makeReq("/x", { method: "PUT" }), params({ id: "l1", skillKey: "subst.gen" }))).status).toBe(400);
+  });
+});
+
+describe("ALE-101: GET /api/grammar/due", () => {
+  it("needs a Pangolin user", async () => {
+    expect((await DUE(makeReq("/api/grammar/due"))).status).toBe(403);
+  });
+
+  it("builds a round from the user's progress, only unlocked grammar, only erkennen for new units", async () => {
+    lessonsWith(["subst.nom", "subst.dekl-a"]);
+    mockPrisma.vocab.findMany.mockResolvedValue([puella, ambulare]);
+    const body = await (await DUE(makeReq("/api/grammar/due", LEARNER))).json();
+    expect(mockPrisma.grammarProgress.findMany).toHaveBeenCalledWith({ where: { userId: "u1" } });
+    expect(body.tasks).toHaveLength(10);
+    for (const t of body.tasks) {
+      expect(t).toMatchObject({ type: "identify", vocabId: "v1", skillKey: "subst.nom-akk" });
+      expect(t.key).toMatch(/^nom\./);
+      expect(t).not.toHaveProperty("solution");
+    }
+  });
+
+  it("explains an empty round: nothing due", async () => {
+    lessonsWith(["subst.nom", "subst.dekl-a"]);
+    mockPrisma.vocab.findMany.mockResolvedValue([puella]);
+    const now = new Date();
+    mockPrisma.grammarProgress.findMany.mockResolvedValue(
+      ["erkennen", "bilden"].flatMap((mode) =>
+        ["subst.nom", "subst.dekl-a"].map((skillKey) => ({ userId: "u1", skillKey, mode, box: 5, correctCount: 3, wrongCount: 0, lastAskedAt: now, lastWrongAt: null })),
+      ),
+    );
+    expect(await (await DUE(makeReq("/api/grammar/due", LEARNER))).json()).toEqual({ tasks: [], reason: "nothing-due" });
+  });
+
+  it("explains an empty round: no words", async () => {
+    mockPrisma.vocab.findMany.mockResolvedValue([]);
+    expect(await (await DUE(makeReq("/api/grammar/due", LEARNER))).json()).toEqual({ tasks: [], reason: "no-words" });
+  });
+});
+
+describe("ALE-101: PUT /api/vocabs/[id]/lexeme (Admin bestätigt ein unsicheres Wort)", () => {
+  const latinVocab = (v: Record<string, unknown>, language = "latein") => ({ ...v, lesson: { textbook: { language } } });
+  const confirm = (id: string, body: unknown) => CONFIRM(jsonReq(`/api/vocabs/${id}/lexeme`, "PUT", body), params({ id }));
+  const rex = word("v7", "rēx", { genus: "m" }); // kons. Deklination ohne Genitiv: unsicher
+
+  it("stores paradigm, stem and flags with source admin and the current fingerprint", async () => {
+    mockPrisma.vocab.findUnique.mockResolvedValue(latinVocab(rex));
+    const res = await confirm("v7", { paradigm: "decl-kons", stem: "Rēg" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ status: "ok", reason: null, paradigm: "decl-kons", stem: "reg", flags: [] });
+    const data = { status: "ok", reason: null, paradigm: "decl-kons", stem: "reg", flags: [], source: "admin", fingerprint: fingerprint(rex) };
+    expect(mockPrisma.latinLexeme.upsert).toHaveBeenLastCalledWith({ where: { vocabId: "v7" }, create: { vocabId: "v7", ...data }, update: data });
+  });
+
+  it("then the word is practised; after a change of the vocab it is unsure again", async () => {
+    const stored = { vocabId: "v7", status: "ok", reason: null, paradigm: "decl-kons", stem: "reg", flags: [], source: "admin", fingerprint: fingerprint(rex) };
+    mockPrisma.latinLexeme.findMany.mockResolvedValue([stored]);
+    mockPrisma.vocab.findFirst.mockResolvedValue(rex);
+    expect(await (await answer({ vocabId: "v7", taskType: "build", skillKey: "subst.dat", key: "dat.pl", answer: "regibus" })).json()).toMatchObject({ correct: true });
+
+    const changed = { ...rex, term: "rēx, rēgis" };
+    mockPrisma.vocab.findFirst.mockResolvedValue(changed);
+    expect((await answer({ vocabId: "v7", taskType: "build", skillKey: "subst.dat", key: "dat.pl", answer: "regibus" })).status).toBe(409);
+    expect(mockPrisma.latinLexeme.upsert).toHaveBeenLastCalledWith(expect.objectContaining({ update: expect.objectContaining({ status: "unsure", reason: ADMIN_CHANGED_REASON }) }));
+  });
+
+  it("uses the suggested stem when none is given; 400 when there is none", async () => {
+    mockPrisma.vocab.findUnique.mockResolvedValue(latinVocab(word("v8", "thermae", { genus: "f", genitive: "-ārum" })));
+    expect(await (await confirm("v8", { paradigm: "decl-a", flags: ["pluralOnly"] })).json()).toMatchObject({ stem: "therm", flags: ["pluralOnly"] });
+    mockPrisma.vocab.findUnique.mockResolvedValue(latinVocab(rex));
+    const res = await confirm("v7", { paradigm: "decl-kons" });
+    expect(res.status).toBe(400);
+    expect((await res.json()).details).toMatch(/Stamm/);
+  });
+
+  it("posse ignores a given stem", async () => {
+    mockPrisma.vocab.findUnique.mockResolvedValue(latinVocab(word("v9", "posse", { wordType: "verb", stemForms: "potest" })));
+    // posse mit 3. P. Sg. ist eindeutig – unsicher ist es hier nur über eine veraltete, früher bestätigte Zeile
+    mockPrisma.latinLexeme.findMany.mockResolvedValue([{ vocabId: "v9", status: "ok", reason: null, paradigm: "posse", stem: "", flags: [], source: "admin", fingerprint: "alt" }]);
+    expect(await (await confirm("v9", { paradigm: "posse", stem: "xyz" })).json()).toMatchObject({ paradigm: "posse", stem: "" });
+  });
+
+  it("validates the body: paradigm, stem, flags", async () => {
+    mockPrisma.vocab.findUnique.mockResolvedValue(latinVocab(rex));
+    for (const body of [null, {}, { paradigm: "decl-u" }, { paradigm: "decl-kons", stem: 5 }, { paradigm: "decl-kons", stem: "x".repeat(101) }, { paradigm: "decl-kons", flags: ["feminine"] }, { paradigm: "decl-kons", flags: ["neuter", "neuter"] }]) {
+      expect((await confirm("v7", body)).status).toBe(400);
+    }
+    expect(mockPrisma.latinLexeme.upsert).not.toHaveBeenCalled();
+  });
+
+  it("checks the fit to the word: paradigm of the right word type, flags only for nouns, stem only letters", async () => {
+    mockPrisma.vocab.findUnique.mockResolvedValue(latinVocab(rex));
+    expect((await confirm("v7", { paradigm: "conj-a", stem: "reg" })).status).toBe(400);
+    expect((await confirm("v7", { paradigm: "decl-kons", stem: "re g" })).status).toBe(400);
+    mockPrisma.vocab.findUnique.mockResolvedValue(latinVocab(word("v10", "currere", { wordType: "verb", stemForms: "currit" })));
+    expect((await confirm("v10", { paradigm: "decl-a", stem: "curr" })).status).toBe(400);
+    expect((await confirm("v10", { paradigm: "conj-kons", stem: "curr", flags: ["neuter"] })).status).toBe(400);
+    expect(await (await confirm("v10", { paradigm: "conj-kons" })).json()).toMatchObject({ paradigm: "conj-kons", stem: "curr" });
+    mockPrisma.vocab.findUnique.mockResolvedValue(latinVocab(saepe));
+    expect((await confirm("v4", { paradigm: "decl-a", stem: "saep" })).status).toBe(400);
+  });
+
+  it("only unsure words: usable and excluded ones are 409, freshly classified", async () => {
+    mockPrisma.vocab.findUnique.mockResolvedValue(latinVocab(puella));
+    expect((await confirm("v1", { paradigm: "decl-a", stem: "puell" })).status).toBe(409);
+    mockPrisma.vocab.findUnique.mockResolvedValue(latinVocab(word("v6", "aqua frīgida", { genus: "f" })));
+    expect((await confirm("v6", { paradigm: "decl-a", stem: "aqu" })).status).toBe(409);
+    expect(mockPrisma.latinLexeme.upsert).not.toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ source: "admin" }) }));
+  });
+
+  it("404 for unknown vocabs, 400 for other languages", async () => {
+    mockPrisma.vocab.findUnique.mockResolvedValue(null);
+    expect((await confirm("vx", { paradigm: "decl-a", stem: "x" })).status).toBe(404);
+    mockPrisma.vocab.findUnique.mockResolvedValue(latinVocab(word("v11", "house", { genus: null }), "englisch"));
+    expect((await confirm("v11", { paradigm: "decl-a", stem: "x" })).status).toBe(400);
+  });
+});
+
+describe("ALE-101: GET /api/grammar/lookup (Nachschlagen)", () => {
+  const lookup = (query = "") => LOOKUP(makeReq(`/api/grammar/lookup${query}`, LEARNER));
+
+  it("needs a Pangolin user and reads only the visible Latin lessons", async () => {
+    expect((await LOOKUP(makeReq("/api/grammar/lookup"))).status).toBe(403);
+    mockPrisma.vocab.findMany.mockResolvedValue([]);
+    await lookup();
+    expect(mockPrisma.vocab.findMany.mock.calls[0][0].where).toMatchObject({ lesson: visibleLatin });
+  });
+
+  it("lists usable words with an unlocked word class and the rules of the unlocked skills", async () => {
+    lessonsWith(["subst.nom", "subst.dekl-a"]);
+    mockPrisma.vocab.findMany.mockResolvedValue([puella, ambulare, victor]);
+    const body = await (await lookup()).json();
+    // ambulare: Verben gesperrt; victor: unsicher
+    expect(body.words).toEqual([{ vocabId: "v1", term: "puella", meanings: ["x"], paradigm: "a-Deklination" }]);
+    expect(body.rules.map((r: { key: string }) => r.key)).toEqual(["subst.nom", "subst.dekl-a"]);
+  });
+
+  it("shows the form table of a word only with unlocked features, and its rules", async () => {
+    lessonsWith(["subst.nom", "subst.dat", "subst.dekl-a"]);
+    mockPrisma.vocab.findMany.mockResolvedValue([puella]);
+    const body = await (await lookup("?vocabId=v1")).json();
+    expect(body.word).toMatchObject({ vocabId: "v1", term: "puella", paradigm: "a-Deklination" });
+    expect(body.table.map((r: { key: string }) => r.key)).toEqual(["nom.sg", "dat.sg", "nom.pl", "dat.pl"]);
+    expect(body.rules.map((r: { key: string }) => r.key)).toEqual(["subst.nom", "subst.dat", "subst.dekl-a"]);
+    expect(JSON.stringify(body)).not.toMatch(/Akk\./);
+  });
+
+  it("404 for words that are not visible, not usable or of a locked word class", async () => {
+    lessonsWith(["subst.nom", "subst.dekl-a"]);
+    mockPrisma.vocab.findMany.mockResolvedValue([puella, ambulare, victor]);
+    for (const id of ["vx", "v2", "v3"]) expect((await lookup(`?vocabId=${id}`)).status).toBe(404);
   });
 });
