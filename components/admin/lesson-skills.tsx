@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api } from "@/lib/client";
-import { SKILL_CATALOG, SKILL_GROUPS, SKILL_GROUP_LABELS, unlockedFrom, type SkillKey } from "@/lib/latin/skills";
+import { SKILL_CATALOG, SKILL_GROUPS, SKILL_GROUP_LABELS, isSentenceSkillKey, unlockedFrom, type SkillKey } from "@/lib/latin/skills";
+import { SENTENCE_EXERCISE_LABELS, availableExercises } from "@/lib/latin/sentences";
 import { TOPIC_LABELS, availableTopics } from "@/lib/latin/tasks";
 
 /**
@@ -40,6 +41,9 @@ export function LessonSkills({ lessonId }: { lessonId: string }) {
 
   if (!skills) return error ? <p className="text-sm text-destructive">{error}</p> : null;
   const topics = skills.length ? availableTopics(unlockedFrom([{ skills }])).map((t) => TOPIC_LABELS[t]) : [];
+  // ALE-103: Satzübungen, sobald eine Satz-Fertigkeit angehakt ist
+  const sentenceTicked = skills.some(isSentenceSkillKey);
+  const exercises = availableExercises(unlockedFrom([{ skills }])).map((e) => SENTENCE_EXERCISE_LABELS[e]);
 
   return (
     <Card data-testid="lesson-skills">
@@ -77,6 +81,12 @@ export function LessonSkills({ lessonId }: { lessonId: string }) {
             ? "Noch keine Grammatik angehakt."
             : `Themen allein mit dieser Lektion: ${topics.length ? topics.join(", ") : "keine (Kasus bzw. Person fehlt)"}.`}
         </p>
+        {sentenceTicked && (
+          <p className="text-muted-foreground" data-testid="lesson-skill-sentences">
+            Satzübungen allein mit dieser Lektion: {exercises.length ? exercises.join(", ") : "keine"}. Eine Satz-Fertigkeit wirkt erst, wenn auch ihre Formen frei
+            sind (Nominativ und 3. Person, beim Objekt sein Kasus) – auch aus früheren Lektionen.
+          </p>
+        )}
       </CardContent>
     </Card>
   );

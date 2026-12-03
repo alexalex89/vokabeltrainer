@@ -84,6 +84,14 @@ describe("GrammarLookup", () => {
     expect(within(table).queryByText("neu")).not.toBeInTheDocument();
   });
 
+  it("ALE-103: pattern tables and rules come before the word list", async () => {
+    fetchMock.mockResolvedValue(json(overview));
+    render(<GrammarLookup />);
+    await screen.findByText("Mustertabellen");
+    const titles = [...document.querySelectorAll("[data-slot=card-title]")].map((t) => t.textContent);
+    expect(titles).toEqual(["Mustertabellen", "Regeln", expect.stringMatching(/^Wörter/)]);
+  });
+
   it("explains when nothing is unlocked; a vanished word shows the error with a way back", async () => {
     fetchMock.mockResolvedValue(json({ words: [], rules: [], patterns: [] }));
     const { unmount } = render(<GrammarLookup />);

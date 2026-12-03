@@ -7,7 +7,7 @@ import { NOUN_KEYS, NOUN_PARADIGMS, VERB_KEYS, VERB_PARADIGMS, type FeatureKey, 
  * GrammarAttempt.skillKey. Der Katalog kennt bewusst keine Zuordnung zu Büchern oder Lektionen.
  */
 
-export const SKILL_GROUPS = ["subst-kasus", "subst-dekl", "verb-person", "verb-konj", "verb-unregelmaessig"] as const;
+export const SKILL_GROUPS = ["subst-kasus", "subst-dekl", "verb-person", "verb-konj", "verb-unregelmaessig", "satz"] as const;
 export type SkillGroup = (typeof SKILL_GROUPS)[number];
 
 export const SKILL_GROUP_LABELS: Record<SkillGroup, string> = {
@@ -16,6 +16,7 @@ export const SKILL_GROUP_LABELS: Record<SkillGroup, string> = {
   "verb-person": "Verben: Personen",
   "verb-konj": "Verben: Konjugationen",
   "verb-unregelmaessig": "Verben: unregelmäßig",
+  satz: "Satzlehre",
 };
 
 export interface Skill {
@@ -47,6 +48,10 @@ export const SKILL_CATALOG = [
   { key: "verb.konj-kons", label: "konsonantische Konjugation", group: "verb-konj", features: [], paradigms: ["conj-kons"] },
   { key: "verb.konj-kons-i", label: "konsonantische Konjugation mit i-Erweiterung", group: "verb-konj", features: [], paradigms: ["conj-kons-i"] },
   { key: "verb.esse-posse", label: "esse und posse (alle Personen)", group: "verb-unregelmaessig", features: [], paradigms: ["esse", "posse"] },
+  // ALE-103: Satzlehre. Schaltet keine Formen frei; frei, wenn angehakt und die nötigen Formen frei sind (`leitnerSkillUnlocked`).
+  { key: "satz.subjekt-praedikat", label: "Subjekt und Prädikat (Kongruenz)", group: "satz", features: [], paradigms: [] },
+  { key: "satz.akk-objekt", label: "Akkusativ-Objekt", group: "satz", features: [], paradigms: [] },
+  { key: "satz.dat-objekt", label: "Dativ-Objekt", group: "satz", features: [], paradigms: [] },
 ] as const satisfies readonly Skill[];
 
 export type SkillKey = (typeof SKILL_CATALOG)[number]["key"];
@@ -146,6 +151,27 @@ export function isLeitnerSkillKey(v: unknown): v is LeitnerSkillKey {
   return typeof v === "string" && (LEITNER_SKILL_KEYS as readonly string[]).includes(v);
 }
 
+/** Fertigkeiten der Satzlehre (ALE-103): Leitner-Einheiten nur im Modus „erkennen“, Formaufgaben treffen sie nie. */
+export const SENTENCE_SKILL_KEYS = ["satz.subjekt-praedikat", "satz.akk-objekt", "satz.dat-objekt"] as const satisfies readonly LeitnerSkillKey[];
+export type SentenceSkillKey = (typeof SENTENCE_SKILL_KEYS)[number];
+
+export function isSentenceSkillKey(v: unknown): v is SentenceSkillKey {
+  return typeof v === "string" && (SENTENCE_SKILL_KEYS as readonly string[]).includes(v);
+}
+
+const someFree = (unlocked: Unlocked, keys: readonly FeatureKey[]) => keys.some((k) => unlocked.features.has(k));
+
+/**
+ * Formen, ohne die ein Satz der Fertigkeit nicht entsteht: Subjekt im Nominativ und Prädikat in der 3. Person (regelmäßig
+ * oder esse), dazu der Kasus des Objekts.
+ */
+function sentenceFormsFree(key: SentenceSkillKey, unlocked: Unlocked): boolean {
+  const core = someFree(unlocked, ["nom.sg", "nom.pl"]) && (someFree(unlocked, ["3sg", "3pl"]) || unlocked.paradigms.has("esse"));
+  if (key === "satz.akk-objekt") return core && someFree(unlocked, ["akk.sg", "akk.pl"]);
+  if (key === "satz.dat-objekt") return core && someFree(unlocked, ["dat.sg", "dat.pl"]);
+  return core;
+}
+
 const isIrregular = (p: Paradigm) => (IRREGULAR_VERB_PARADIGMS as readonly string[]).includes(p);
 
 /**
@@ -166,9 +192,11 @@ export function skillsFor(lex: Pick<Lexeme, "paradigm">, keys: readonly FeatureK
 /**
  * Hat die Fertigkeit für den Lernenden Lernstand? Wortart-Fertigkeiten, wenn eine ihrer Wortarten frei ist, Merkmals-
  * Fertigkeiten, wenn eines ihrer Merkmale frei ist. So zählen auch Freischaltungen über die Rückfallregel und über
- * Sammel-Schlüssel, ohne dass die Lektion die feinen Schlüssel anhaken muss.
+ * Sammel-Schlüssel, ohne dass die Lektion die feinen Schlüssel anhaken muss. Satz-Fertigkeiten (ALE-103): angehakt (bzw.
+ * Übergang) und ihre Formen frei.
  */
 export function leitnerSkillUnlocked(key: LeitnerSkillKey, unlocked: Unlocked): boolean {
+  if (isSentenceSkillKey(key)) return unlocked.skills.has(key) && sentenceFormsFree(key, unlocked);
   const skill = BY_KEY.get(key)!;
   if (skill.paradigms.length) return skill.paradigms.some((p) => unlocked.paradigms.has(p));
   return skill.features.some((f) => unlocked.features.has(f));

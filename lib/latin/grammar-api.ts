@@ -9,6 +9,7 @@ import { lessonNews, lessonPatternTables, patternTables, type LessonNews, type P
 import { rulesFor, type RuleView } from "@/lib/latin/rules";
 import { splitMeanings } from "@/lib/vocab-input";
 import { progressKey, type ProgressRow } from "@/lib/latin/due";
+import { MAX_WORDS, MIN_WORDS, NUMBERS, isRole, isSentenceExercise, type Numerus, type SentenceAnswer, type SentenceExercise } from "@/lib/latin/sentences";
 
 /** Datenzugriff und Eingabeprüfung für /api/grammar/* (ALE-99); die Route-Dateien exportieren nur Handler. */
 
@@ -123,6 +124,71 @@ export function checkAgainstLexeme(a: GrammarAnswer, lex: Lexeme): string | null
   const sameKind = isVerbParadigm(lex.paradigm) ? isVerbKey : isNounKey;
   if (Array.isArray(a.answer) && !a.answer.every((k) => sameKind(k))) return "answer does not fit the word";
   return null;
+}
+
+export type LoadedLexemes = { found: false } | { found: true; lexemes: Map<string, Lexeme | null> };
+
+/** Mehrere Wörter aus den sichtbaren Latein-Lektionen, frisch klassifiziert (Satzaufgaben, ALE-103). */
+export async function loadLexemes(learner: Learner, vocabIds: readonly string[]): Promise<LoadedLexemes> {
+  const vocabs = await prisma.vocab.findMany({ where: { id: { in: [...vocabIds] }, lesson: latinLessons(learner) }, select: VOCAB_SELECT });
+  if (vocabIds.some((id) => !vocabs.some((v) => v.id === id))) return { found: false };
+  const states = await syncLexemes(vocabs);
+  return { found: true, lexemes: new Map(vocabs.map((v) => [v.id, toLexeme(v, states.get(v.id))])) };
+}
+
+export interface SentenceAnswerBody {
+  exercise: SentenceExercise;
+  words: { vocabId: string; form: string }[];
+  answer: SentenceAnswer;
+}
+
+const isIndex = (v: unknown, length: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0 && v < length;
+
+/**
+ * Body von POST /api/grammar/sentences/answer (ALE-103): `{ exercise, words: [{ vocabId, form }], answer }` mit
+ * `answer` je Übung: praedikat `{ index, numerus }`, akkusativ/dativ `{ indices }`, satzglieder `{ roles }`.
+ * Ob der Satz gültig und frei ist, prüft `checkSentence`.
+ */
+export function parseSentenceAnswer(body: unknown): { ok: true; value: SentenceAnswerBody } | { ok: false; error: string } {
+  if (typeof body !== "object" || body === null) return { ok: false, error: "body must be an object" };
+  const b = body as Record<string, unknown>;
+  if (!isSentenceExercise(b.exercise)) return { ok: false, error: "unknown exercise" };
+  const w = b.words;
+  if (!Array.isArray(w) || w.length < MIN_WORDS || w.length > MAX_WORDS) return { ok: false, error: `words must be a list of ${MIN_WORDS} to ${MAX_WORDS} words` };
+  const words: { vocabId: string; form: string }[] = [];
+  for (const x of w as unknown[]) {
+    const item = (typeof x === "object" && x !== null ? x : {}) as Record<string, unknown>;
+    if (typeof item.vocabId !== "string" || !item.vocabId || typeof item.form !== "string" || !item.form || item.form.length > MAX_INPUT_LENGTH) {
+      return { ok: false, error: "each word needs vocabId and form" };
+    }
+    words.push({ vocabId: item.vocabId, form: item.form });
+  }
+  if (new Set(words.map((x) => x.vocabId)).size !== words.length) return { ok: false, error: "words must be distinct" };
+  const a = (typeof b.answer === "object" && b.answer !== null ? b.answer : {}) as Record<string, unknown>;
+  const n = words.length;
+  let answer: SentenceAnswer;
+  switch (b.exercise) {
+    case "praedikat":
+      if (!isIndex(a.index, n) || !(NUMBERS as readonly unknown[]).includes(a.numerus)) return { ok: false, error: "answer must be { index, numerus }" };
+      answer = { exercise: b.exercise, index: a.index, numerus: a.numerus as Numerus };
+      break;
+    case "akkusativ":
+    case "dativ": {
+      const indices = a.indices;
+      if (!Array.isArray(indices) || !indices.every((i) => isIndex(i, n)) || new Set(indices).size !== indices.length) {
+        return { ok: false, error: "answer must be { indices } with distinct word indices" };
+      }
+      answer = { exercise: b.exercise, indices: indices as number[] };
+      break;
+    }
+    case "satzglieder": {
+      const roles = a.roles;
+      if (!Array.isArray(roles) || roles.length !== n || !roles.every(isRole)) return { ok: false, error: "answer must be { roles } with one role per word" };
+      answer = { exercise: b.exercise, roles };
+      break;
+    }
+  }
+  return { ok: true, value: { exercise: b.exercise, words, answer } };
 }
 
 export const GRAMMAR_LOCKED_MESSAGE = "Diese Grammatik ist für dich gerade nicht freigeschaltet (die Freigabe wurde geändert). Weiter mit der nächsten Aufgabe.";

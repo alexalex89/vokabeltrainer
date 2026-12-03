@@ -12,9 +12,10 @@ const ambulare = lex("conj-a", "ambul", "ambulare");
 const esse = lex("esse", "", "esse");
 
 describe("Katalog", () => {
-  it("has 16 unique, stable keys including the four topic keys from ALE-99", () => {
-    expect(SKILL_KEYS).toHaveLength(16);
-    expect(new Set(SKILL_KEYS).size).toBe(16);
+  it("has 19 unique, stable keys including the four topic keys from ALE-99 and the three sentence keys (ALE-103)", () => {
+    expect(SKILL_KEYS).toHaveLength(19);
+    expect(new Set(SKILL_KEYS).size).toBe(19);
+    expect(SKILL_KEYS.slice(-3)).toEqual(["satz.subjekt-praedikat", "satz.akk-objekt", "satz.dat-objekt"]);
     for (const k of TOPIC_SKILLS) expect(SKILL_KEYS).toContain(k);
     expect(SKILL_CATALOG.find((s) => s.key === "subst.dat")?.features).toEqual(["dat.sg", "dat.pl"]);
     expect(isSkillKey("subst.gen")).toBe(false);

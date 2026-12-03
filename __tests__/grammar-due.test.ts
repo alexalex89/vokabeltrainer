@@ -124,6 +124,7 @@ describe("buildDueRound", () => {
     const round = buildDueRound([puella, victor].map(entry), u, p, NOW, seeded(7), 40);
     expect(round.tasks.length).toBe(40);
     for (const t of round.tasks) {
+      if (t.type === "sentence") throw new Error("no sentence skill is ticked");
       const l = t.vocabId === "puella" ? puella : victor;
       expect(skillFits(t.skillKey, l)).toBe(true);
       expect(t.type === "chain").toBe(false);
@@ -143,5 +144,43 @@ describe("buildDueRound", () => {
     const b = buildDueRound([puella, ambulare].map(entry), ALL_UNLOCKED, progress(), NOW, seeded(5));
     expect(a).toEqual(b);
     expect(a.tasks.map((t) => t.id)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
+  });
+
+  it("sentence skills (ALE-103): erkennen units, sentence tasks, only when a sentence can be built", () => {
+    const l1 = ["subst.nom", "subst.dekl-a", "subst.dekl-o", "verb.3p", "verb.konj-a", "satz.subjekt-praedikat"];
+    const u = lessons(l1, ["subst.akk", "satz.akk-objekt"]);
+    const words = [puella, hortus, ambulare].map(entry);
+    const units = dueUnits(words, u, progress(), NOW);
+    expect(unitIds(units.all).filter((id) => id.startsWith("satz."))).toEqual(["satz.subjekt-praedikat/erkennen", "satz.akk-objekt/erkennen"]);
+    const round = buildDueRound(words, u, progress(), NOW, seeded(3), 40);
+    const sentences = round.tasks.filter((t) => t.type === "sentence");
+    expect(sentences.length).toBeGreaterThan(0);
+    for (const t of sentences) {
+      expect(["praedikat", "satzglieder", "akkusativ"]).toContain(t.exercise);
+      expect(t.roles).toEqual(["subjekt", "praedikat", "akk-objekt"]);
+    }
+    expect(round.tasks.map((t) => t.id)).toEqual(Array.from({ length: 40 }, (_, i) => String(i + 1)));
+    // kein Verb: keine Satz-Einheit
+    expect(unitIds(dueUnits([puella, hortus].map(entry), u, progress(), NOW).all).some((id) => id.startsWith("satz."))).toBe(false);
+    // Akkusativ-Objekt braucht ein zweites Substantiv
+    expect(unitIds(dueUnits([puella, ambulare].map(entry), u, progress(), NOW).all)).toContain("satz.subjekt-praedikat/erkennen");
+    expect(unitIds(dueUnits([puella, ambulare].map(entry), u, progress(), NOW).all)).not.toContain("satz.akk-objekt/erkennen");
+  });
+
+  it("a round of only sentence units: only sentence tasks, and the round always ends", () => {
+    const u = lessons(["subst.nom", "subst.dekl-a", "verb.3p", "verb.konj-a", "satz.subjekt-praedikat"]);
+    const done = progress(
+      ...["erkennen", "bilden"].flatMap((mode) => ["subst.nom", "subst.dekl-a", "verb.3p", "verb.konj-a"].map((k) => row(k, mode, { box: 5, lastAskedAt: NOW }))),
+    );
+    const round = buildDueRound([puella, ambulare].map(entry), u, done, NOW, seeded(2));
+    expect(unitIds(round.units)).toEqual(["satz.subjekt-praedikat/erkennen"]);
+    expect(round.tasks).toHaveLength(10);
+    expect(round.tasks.every((t) => t.type === "sentence")).toBe(true);
+  });
+
+  it("sentence skills do not change rounds when none is ticked (same rng use as before)", () => {
+    const u = lessons(["subst.nom", "subst.dekl-a", "verb.3p", "verb.konj-a"]);
+    const a = buildDueRound([puella, ambulare].map(entry), u, progress(), NOW, seeded(5));
+    expect(a.tasks.some((t) => t.type === "sentence")).toBe(false);
   });
 });

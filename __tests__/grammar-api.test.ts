@@ -22,6 +22,8 @@ import { GET as DUE } from "@/app/api/grammar/due/route";
 import { PUT as CONFIRM } from "@/app/api/vocabs/[id]/lexeme/route";
 import { GET as LOOKUP } from "@/app/api/grammar/lookup/route";
 import { GET as LESSON } from "@/app/api/grammar/lesson/route";
+import { GET as SENTENCES } from "@/app/api/grammar/sentences/route";
+import { POST as SENTENCE_ANSWER } from "@/app/api/grammar/sentences/answer/route";
 import { ADMIN_CHANGED_REASON } from "@/lib/latin/lexemes";
 import { GET as LESSON_SKILLS } from "@/app/api/lessons/[id]/skills/route";
 import { PUT as SKILL_ON, DELETE as SKILL_OFF } from "@/app/api/lessons/[id]/skills/[skillKey]/route";
@@ -659,5 +661,138 @@ describe("ALE-102: GET /api/grammar/lesson (Grammatik einer Lektion)", () => {
     expect(text).not.toMatch(/dat\.|akk\.|Dat\.|Akk\./);
     expect(text).not.toMatch(/o-Deklination|konsonantische|Konjugation|esse/);
     expect(body.topics).toEqual(["nom-akk"]);
+  });
+});
+
+describe("ALE-103: Satzaufgaben (/api/grammar/sentences)", () => {
+  const hortus = word("v5", "hortus", { genus: "m", genitive: "hortī" });
+  const L1 = ["subst.nom", "subst.dekl-a", "subst.dekl-o", "verb.3p", "verb.konj-a", "satz.subjekt-praedikat"];
+  const L2 = ["subst.akk", "satz.akk-objekt"];
+  const sentence = [
+    { vocabId: "v5", form: "hortum" },
+    { vocabId: "v1", form: "puella" },
+    { vocabId: "v2", form: "ambulat" },
+  ];
+  const post = (body: unknown, init = LEARNER) => SENTENCE_ANSWER(jsonReq("/api/grammar/sentences/answer", "POST", body, init));
+  const akk = (indices: number[]) => ({ exercise: "akkusativ", words: sentence, answer: { indices } });
+
+  beforeEach(() => mockPrisma.vocab.findMany.mockResolvedValue([puella, ambulare, hortus]));
+
+  it("GET validates the exercise and needs a Pangolin user", async () => {
+    expect((await SENTENCES(makeReq("/api/grammar/sentences?exercise=x", LEARNER))).status).toBe(400);
+    expect((await SENTENCES(makeReq("/api/grammar/sentences?exercise=praedikat"))).status).toBe(403);
+  });
+
+  it("GET: locked exercise gives an empty round with locked, without loading words", async () => {
+    lessonsWith(L1);
+    const res = await SENTENCES(makeReq("/api/grammar/sentences?exercise=akkusativ", LEARNER));
+    expect(await res.json()).toEqual({ tasks: [], locked: true });
+    expect(mockPrisma.vocab.findMany).not.toHaveBeenCalled();
+  });
+
+  it("GET: sentences from visible Latin words only, without solutions", async () => {
+    lessonsWith(L1, L2);
+    mockPrisma.vocab.findMany.mockResolvedValue([puella, ambulare, hortus, victor]);
+    const { tasks } = await (await SENTENCES(makeReq("/api/grammar/sentences?exercise=akkusativ", LEARNER))).json();
+    expect(tasks).toHaveLength(10);
+    expect(mockPrisma.vocab.findMany.mock.calls[0][0].where).toEqual({ lesson: visibleLatin, wordType: { in: ["verb", "noun"] } });
+    for (const t of tasks) {
+      expect(t).toMatchObject({ type: "sentence", exercise: "akkusativ", skillKey: "satz.akk-objekt", roles: ["subjekt", "praedikat", "akk-objekt"] });
+      expect(t.words).toHaveLength(3);
+      for (const w of t.words) {
+        expect(["v1", "v2", "v5"]).toContain(w.vocabId); // victor ist unsicher
+        expect(Object.keys(w).sort()).toEqual(["form", "meanings", "term", "vocabId"]);
+      }
+    }
+  });
+
+  it("topics lists the unlocked sentence exercises", async () => {
+    lessonsWith(L1, L2);
+    expect(await (await TOPICS(makeReq("/api/grammar/topics", LEARNER))).json()).toEqual({ topics: ["verben", "nom-akk", "gemischt"], sentences: ["praedikat", "akkusativ", "satzglieder"] });
+  });
+
+  it("POST grades on the server, logs the attempt and records progress in erkennen", async () => {
+    lessonsWith(L1, L2);
+    const res = await post(akk([0]));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      correct: true,
+      solution: "Akkusativ: „hortum“ (Akk. Sg.).",
+      words: [
+        { form: "hortum", role: "akk-objekt", analysis: "Akk. Sg." },
+        { form: "puella", role: "subjekt", analysis: "Nom. Sg." },
+        { form: "ambulat", role: "praedikat", analysis: "3. Pers. Sg." },
+      ],
+    });
+    expect(mockPrisma.vocab.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ["v5", "v1", "v2"] }, lesson: visibleLatin } }));
+    expect(mockPrisma.grammarAttempt.create).toHaveBeenCalledWith({
+      data: { userId: "u1", skillKey: "satz.akk-objekt", taskType: "sentence-akkusativ", vocabId: null, features: { words: sentence, answer: { exercise: "akkusativ", indices: [0] } }, correct: true },
+    });
+    const upserts = mockPrisma.grammarProgress.upsert.mock.calls.map((c) => c[0].where.userId_skillKey_mode);
+    expect(upserts).toEqual([{ userId: "u1", skillKey: "satz.akk-objekt", mode: "erkennen" }]);
+  });
+
+  it("POST wrong answers count too; satzglieder hits the object skills as well", async () => {
+    lessonsWith(L1, L2);
+    expect(await (await post(akk([1]))).json()).toMatchObject({ correct: false });
+    expect(mockPrisma.grammarAttempt.create.mock.calls[0][0].data.correct).toBe(false);
+    vi.clearAllMocks();
+    mockPrisma.user.upsert.mockResolvedValue({ id: "u1", classId: null, schoolClass: null });
+    mockPrisma.latinLexeme.findMany.mockResolvedValue([]);
+    mockPrisma.grammarProgress.findMany.mockResolvedValue([]);
+    mockPrisma.$transaction.mockImplementation(async (fn: (tx: typeof mockPrisma) => unknown) => fn(mockPrisma));
+    mockPrisma.vocab.findMany.mockResolvedValue([puella, ambulare, hortus]);
+    lessonsWith(L1, L2);
+    const r = await (await post({ exercise: "satzglieder", words: sentence, answer: { roles: ["akk-objekt", "subjekt", "praedikat"] } })).json();
+    expect(r.correct).toBe(true);
+    const skills = mockPrisma.grammarProgress.upsert.mock.calls.map((c) => c[0].where.userId_skillKey_mode.skillKey);
+    expect(skills).toEqual(["satz.subjekt-praedikat", "satz.akk-objekt"]);
+  });
+
+  it("POST answers and logs the generated forms, not the client's spelling", async () => {
+    lessonsWith(L1, L2);
+    const body = await (await post({ ...akk([0]), words: [{ vocabId: "v5", form: "HORTUM" }, ...sentence.slice(1)] })).json();
+    expect(body).toMatchObject({ correct: true, solution: "Akkusativ: „hortum“ (Akk. Sg.)." });
+    expect(body.words[0].form).toBe("hortum");
+    expect(mockPrisma.grammarAttempt.create.mock.calls[0][0].data.features.words[0]).toEqual({ vocabId: "v5", form: "hortum" });
+  });
+
+  it("POST 404 for a word the learner does not see, 409 for a word that is not usable", async () => {
+    lessonsWith(L1, L2);
+    mockPrisma.vocab.findMany.mockResolvedValue([puella, ambulare]);
+    expect((await post(akk([0]))).status).toBe(404);
+    mockPrisma.vocab.findMany.mockResolvedValue([puella, ambulare, { ...victor, id: "v5" }]);
+    const res = await post(akk([0]));
+    expect(res.status).toBe(409);
+    expect(mockPrisma.grammarAttempt.create).not.toHaveBeenCalled();
+  });
+
+  it("POST 409 when the unlock changed (exercise or form locked), without logging", async () => {
+    lessonsWith(L1);
+    const res = await post(akk([0]));
+    expect(res.status).toBe(409);
+    expect((await res.json()).details).toMatch(/nicht freigeschaltet/);
+    expect(mockPrisma.grammarAttempt.create).not.toHaveBeenCalled();
+  });
+
+  it("POST 400 for invalid bodies and sentences that are not grammatical", async () => {
+    lessonsWith(L1, L2);
+    for (const body of [
+      { exercise: "x", words: sentence, answer: { indices: [0] } },
+      { exercise: "akkusativ", words: sentence.slice(0, 1), answer: { indices: [0] } },
+      { exercise: "akkusativ", words: [...sentence, sentence[0]], answer: { indices: [0] } },
+      { exercise: "akkusativ", words: sentence, answer: { indices: [3] } },
+      { exercise: "praedikat", words: sentence, answer: { index: 2, numerus: "du" } },
+      { exercise: "satzglieder", words: sentence, answer: { roles: ["subjekt"] } },
+      // keine Form des Wortes
+      { exercise: "akkusativ", words: [{ vocabId: "v5", form: "hortas" }, ...sentence.slice(1)], answer: { indices: [0] } },
+      // Kongruenz verletzt
+      { exercise: "akkusativ", words: [sentence[0], sentence[1], { vocabId: "v2", form: "ambulant" }], answer: { indices: [0] } },
+      // Akkusativ-Übung ohne Akkusativ
+      { exercise: "akkusativ", words: sentence.slice(1), answer: { indices: [0] } },
+    ]) {
+      expect((await post(body)).status, JSON.stringify(body)).toBe(400);
+    }
+    expect(mockPrisma.grammarAttempt.create).not.toHaveBeenCalled();
   });
 });

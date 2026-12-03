@@ -133,6 +133,34 @@ export const RULES: Record<LeitnerSkillKey, Rule> = {
     notes: [],
     traps: [add("Komposita von esse wie adesse oder abesse setzen nur die Vorsilbe davor (adsum, abest)."), add("est heißt „er/sie/es ist“, aber auch „es gibt“.")],
   },
+  // ALE-103: Satzlehre
+  "satz.subjekt-praedikat": {
+    rule: "Das Prädikat sagt, was geschieht – im Satz ist es das Verb. Das Subjekt antwortet auf „Wer oder was?“ und steht im Nominativ. Das Prädikat richtet sich im Numerus nach dem Subjekt (Kongruenz): Subjekt im Singular, Prädikat im Singular.",
+    notes: [
+      add("Beispiel: amica ridet – amicae rident.", { requires: ["nom.sg", "nom.pl", "3sg", "3pl"], paradigms: ["decl-a", "conj-e"] }),
+      add("Die Wortstellung ist frei: Das Prädikat steht oft am Ende, aber nicht immer. Darum zuerst das Verb suchen."),
+    ],
+    traps: [
+      add("-ae kann Nom. Pl. oder Dat. Sg. sein. Subjekt ist es nur als Nom. Pl. – dann steht das Prädikat im Plural.", { requires: ["nom.pl", "dat.sg"], paradigms: A }),
+      add("Bei Neutra sehen Nom. und Akk. gleich aus (templum). Ist schon ein anderes Wort Subjekt, ist das Neutrum das Objekt.", { requires: ["nom.sg", "akk.sg"], paradigms: O }),
+    ],
+  },
+  "satz.akk-objekt": {
+    rule: "Das Akkusativ-Objekt antwortet auf „Wen oder was?“ und hängt vom Prädikat ab. Es steht im Akkusativ.",
+    notes: [add("Beispiel: amica hortum videt – die Freundin sieht den Garten.", { requires: ["nom.sg", "akk.sg", "3sg"], paradigms: ["decl-a", "decl-o", "conj-e"] })],
+    traps: [
+      add("-es kann Nom. Pl. oder Akk. Pl. sein (victores). Gibt es schon ein Subjekt, ist es das Objekt.", { requires: ["nom.pl", "akk.pl"], paradigms: K }),
+      add("Neutra haben im Nom. und Akk. dieselbe Form (templum, templa). Dann entscheidet der Satz: Ein Subjekt gibt es nur einmal.", { requires: ["nom.sg", "akk.sg"], paradigms: O }),
+    ],
+  },
+  "satz.dat-objekt": {
+    rule: "Das Dativ-Objekt antwortet auf „Wem?“ – oft die Person, der etwas gegeben, gesagt oder geholfen wird. Es steht im Dativ.",
+    notes: [add("Beispiel: amico placet – es gefällt dem Freund.", { requires: ["dat.sg", "3sg"], paradigms: ["decl-o", "conj-e"] })],
+    traps: [
+      add("-ae ist Dat. Sg. oder Nom. Pl. (amicae). Steht das Prädikat im Singular oder gibt es schon ein Subjekt, ist es der Dativ. Vorsicht: Im Lateinischen kann das Subjekt auch fehlen – dann kann amicae auch beim Plural Dativ sein.", { requires: ["nom.pl", "3sg"], paradigms: A }),
+      add("-is ist bei a- und o-Deklination Dat. Pl. (amicis, hortis).", { requires: ["dat.pl"], paradigms: ["decl-a", "decl-o"] }),
+    ],
+  },
 };
 
 export interface RuleView {

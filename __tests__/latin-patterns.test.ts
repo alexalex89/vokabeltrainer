@@ -148,6 +148,15 @@ describe("lessonNews: neu in Lektion X aus den berechneten Freischaltungen", () 
     expect(n.skills).toEqual(skills);
   });
 
+  it("ALE-103: a sentence skill is new where it first becomes usable (ticked and its case free)", () => {
+    const l1 = ["subst.nom", "subst.dekl-a", "verb.3p", "verb.konj-a", "satz.subjekt-praedikat", "satz.dat-objekt"];
+    expect(lessonNews([], { skills: l1 }).skills).toEqual(["subst.nom", "subst.dekl-a", "verb.3p", "verb.konj-a", "satz.subjekt-praedikat"]);
+    // Dativ-Objekt schon in L1 angehakt, der Dativ kommt erst in L4: dort ist die Regel neu
+    expect(lessonNews(lessons(l1), { skills: ["subst.dat", "subst.dekl-a"] }).skills).toEqual(["subst.dat", "satz.dat-objekt"]);
+    // eine Lektion nur mit einer Satz-Fertigkeit
+    expect(lessonNews(lessons(l1), { skills: ["subst.akk", "subst.dekl-a", "satz.akk-objekt"] }).skills).toEqual(["subst.akk", "satz.akk-objekt"]);
+  });
+
   it("lesson tables: the dative lesson marks only the dative rows, no table is new as a whole", () => {
     const history = lessons(["subst.nom-akk", "subst.dekl-a", "subst.dekl-o", "subst.dekl-kons"], ["subst.dat"]);
     const tables = lessonPatternTables(lessonNews(history.slice(0, 1), history[1]), unlockedFrom(history));

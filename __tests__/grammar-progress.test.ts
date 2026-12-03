@@ -16,7 +16,7 @@ const posse = lex("posse", "", "posse");
 
 describe("Leitner-Fertigkeiten", () => {
   it("are the catalog without the two collective keys", () => {
-    expect(LEITNER_SKILL_KEYS).toHaveLength(14);
+    expect(LEITNER_SKILL_KEYS).toHaveLength(17);
     expect(LEITNER_SKILL_KEYS).not.toContain("subst.nom-akk");
     expect(LEITNER_SKILL_KEYS).not.toContain("verb.praesens");
     for (const k of LEITNER_SKILL_KEYS) expect(SKILL_KEYS).toContain(k);
@@ -66,6 +66,28 @@ describe("leitnerSkillUnlocked", () => {
     expect(leitnerSkillUnlocked("verb.esse-posse", u)).toBe(true);
     expect(leitnerSkillUnlocked("verb.1-2p", u)).toBe(false);
     expect(leitnerSkillUnlocked("verb.3p", u)).toBe(false);
+  });
+  it("sentence skills (ALE-103): ticked and their forms free; form tasks never hit them", () => {
+    const l1 = ["subst.nom", "subst.dekl-a", "verb.3p", "verb.konj-a"];
+    expect(leitnerSkillUnlocked("satz.subjekt-praedikat", lessons(l1))).toBe(false);
+    expect(leitnerSkillUnlocked("satz.subjekt-praedikat", lessons([...l1, "satz.subjekt-praedikat"]))).toBe(true);
+    // nur esse als Verb reicht für Subjekt/Prädikat
+    expect(leitnerSkillUnlocked("satz.subjekt-praedikat", lessons(["subst.nom", "verb.esse-posse", "satz.subjekt-praedikat"]))).toBe(true);
+    // ohne Verb bzw. ohne Nominativ nicht
+    expect(leitnerSkillUnlocked("satz.subjekt-praedikat", lessons(["subst.nom", "satz.subjekt-praedikat"]))).toBe(false);
+    expect(leitnerSkillUnlocked("satz.subjekt-praedikat", lessons(["verb.3p", "satz.subjekt-praedikat"]))).toBe(false);
+    // Objekt-Fertigkeit braucht ihren Kasus
+    expect(leitnerSkillUnlocked("satz.akk-objekt", lessons([...l1, "satz.akk-objekt"]))).toBe(false);
+    expect(leitnerSkillUnlocked("satz.akk-objekt", lessons([...l1, "subst.akk", "satz.akk-objekt"]))).toBe(true);
+    expect(leitnerSkillUnlocked("satz.dat-objekt", lessons([...l1, "subst.akk", "satz.dat-objekt"]))).toBe(false);
+    expect(leitnerSkillUnlocked("satz.dat-objekt", lessons([...l1, "subst.dat", "satz.dat-objekt"]))).toBe(true);
+    // Satz-Fertigkeiten schalten keine Formen frei
+    const only = lessons(["satz.subjekt-praedikat", "satz.akk-objekt", "satz.dat-objekt"]);
+    expect([only.features.size, only.paradigms.size, only.all]).toEqual([0, 0, false]);
+    for (const keys of [["nom.sg", "akk.pl", "dat.sg"], ["3sg", "1pl"]] as const) {
+      expect(skillsFor(puella, keys).some((k) => k.startsWith("satz."))).toBe(false);
+      expect(skillsFor(lex("conj-a", "ambul", "ambulare"), keys).some((k) => k.startsWith("satz."))).toBe(false);
+    }
   });
   it("unlockedSkillsFor drops locked skills", () => {
     const u = lessons(["subst.dat", "subst.dekl-a"]);
