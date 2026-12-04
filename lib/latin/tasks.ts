@@ -333,7 +333,10 @@ function sortFor(topic: SingleTopic, entries: readonly TaskEntry[], unlocked: Un
   const dat = pairs.filter((p) => p.key.startsWith("dat."));
   if (topic === "dativ" && !dat.length) return null;
   const chosen: typeof pairs = topic === "dativ" ? [dat[0]] : [];
-  const take = (p: (typeof pairs)[number]) => chosen.length < SORT_FORMS && !chosen.some((c) => c.form === p.form) && chosen.push(p);
+  // keine gleiche Schreibweise und keine Form, die auch ein anderes gewähltes Wort bildet (sonst wären zwei Felder richtig)
+  const clashes = (p: (typeof pairs)[number]) =>
+    chosen.some((c) => c.form === p.form || (c.entry !== p.entry && (analyze(p.form, [c.entry.lexeme], ALL_FEATURES).length > 0 || analyze(c.form, [p.entry.lexeme], ALL_FEATURES).length > 0)));
+  const take = (p: (typeof pairs)[number]) => chosen.length < SORT_FORMS && !clashes(p) && chosen.push(p);
   // erst je Wort eine Form, dann auffüllen
   for (const p of pairs) if (!chosen.some((c) => c.entry === p.entry)) take(p);
   for (const p of pairs) take(p);
@@ -477,7 +480,10 @@ export function gradeIdentify(lex: Lexeme, key: FeatureKey, chosen: readonly str
   const notes = correct
     ? []
     : chosen.filter((k): k is FeatureKey => isFeatureKey(k) && !expected.includes(k) && known.has(k) && formOf(lex, k) !== null);
-  const diagnosis = notes.length ? notes.map((k) => `„${formOf(lex, k)}“ ist ${describe(k)} – gefragt war ${or(expected)} (${form}).`).join(" ") : null;
+  // gleiche Schreibweise (z. B. templum als Nom. und Akk. Sg.) in einem Satz
+  const byForm = new Map<string, FeatureKey[]>();
+  for (const k of notes) byForm.set(formOf(lex, k)!, [...(byForm.get(formOf(lex, k)!) ?? []), k]);
+  const diagnosis = byForm.size ? [...byForm].map(([f, keys]) => `„${f}“ ist ${or(keys)} – gefragt war ${or(expected)} (${form}).`).join(" ") : null;
   return { correct, expected, solution: `„${form}“ ist ${or(expected)}`, diagnosis, table: formTable(lex, known) };
 }
 

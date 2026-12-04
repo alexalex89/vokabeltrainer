@@ -15,6 +15,7 @@ import { NO_SUBJECTS_MESSAGE, useLearnerLanguages } from "@/components/learner-l
 import { cn } from "@/lib/utils";
 import { DUE, DUE_LABEL, LOOKUP_HREF, QUICK_TOPICS, topicHref, useGrammarTopics } from "@/components/grammar/grammar-trainer";
 import { TOPIC_LABELS } from "@/lib/latin/tasks";
+import { SESSION_LIMIT } from "@/lib/leitner";
 
 interface Overview {
   total: number;
@@ -67,6 +68,8 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
       cancelled = true;
     };
   }, [language]);
+
+  const todayCards = Math.min(overview?.due ?? 0, SESSION_LIMIT);
 
   const link = (mode: string, lessonId?: string) =>
     `/lernen?language=${language}&mode=${mode}${lessonId ? `&lessonId=${encodeURIComponent(lessonId)}` : ""}`;
@@ -145,7 +148,8 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
               </CardHeader>
               <CardContent className="space-y-3">
                 <p className="text-sm text-muted-foreground">
-                  {overview.due === 1 ? "1 fällige Vokabel" : `${overview.due} fällige Vokabeln`}
+                  {/* die Runde nimmt höchstens SESSION_LIMIT Karten */}
+                  {todayCards === 1 ? "1 fällige Vokabel" : `${todayCards} fällige Vokabeln`}
                   {hasTopics && " und fällige Grammatik"} in einer Runde.
                 </p>
                 <Button asChild className={cn("h-11 w-full md:h-9", overview.due === 0 && !hasTopics && "pointer-events-none opacity-50")}>

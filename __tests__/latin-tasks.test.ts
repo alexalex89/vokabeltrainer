@@ -224,6 +224,8 @@ describe("ALE-104: Fehlerdiagnose beim Bestimmen", () => {
     expect(gradeIdentify(puella, "dat.sg", ["dat.sg", "nom.pl"], ALL_FEATURES).diagnosis).toBeNull();
     expect(gradeIdentify(puella, "dat.sg", ["dat.sg"], ALL_FEATURES).diagnosis).toBeNull();
     expect(gradeIdentify(divitiae, "akk.pl", ["akk.sg"], ALL_FEATURES).diagnosis).toBeNull(); // Pluralwort: kein Sg.
+    // gleiche Schreibweise: ein Satz
+    expect(gradeIdentify(templum, "akk.pl", ["nom.sg", "akk.sg"], ALL_FEATURES).diagnosis).toBe("„templum“ ist Nom. Sg. oder Akk. Sg. – gefragt war Nom. Pl. oder Akk. Pl. (templa).");
   });
   it("only unlocked forms are named", () => {
     const known = featuresFor(puella, unlockedFrom([{ skills: ["subst.nom-akk"] }]));
@@ -262,6 +264,24 @@ describe("ALE-104: Einordnen", () => {
       expect(t).not.toHaveProperty("traps");
     }
     expect(trapCounts).toEqual(new Set([1, 2])); // die Zahl der Fallen wechselt
+  });
+
+  it("no form is also a form of another word of the task (only one right reading per word)", () => {
+    const rosa = lex("decl-a", "ros", "rosa");
+    const dominus = lex("decl-o", "domin", "dominus");
+    const domina = lex("decl-a", "domin", "domina"); // dominis: Dat. Pl. beider Wörter
+    const entries = [rosa, dominus, domina].map(entry);
+    const ids = new Map(entries.map((e) => [e.word.vocabId, e.lexeme]));
+    const tasks = sorts("dativ", ALL_UNLOCKED, entries);
+    expect(tasks.length).toBeGreaterThan(5);
+    expect(tasks.some((t) => new Set(t.items.map((i) => i.vocabId)).size > 1)).toBe(true);
+    for (const t of tasks) {
+      const words = t.items.filter((i) => ids.has(i.vocabId));
+      for (const i of words) {
+        const others = [...new Set(words.map((w) => w.vocabId))].filter((id) => id !== i.vocabId).map((id) => ids.get(id)!);
+        expect(analyze(i.form, others)).toEqual([]);
+      }
+    }
   });
 
   it("every generated task passes the server check", () => {

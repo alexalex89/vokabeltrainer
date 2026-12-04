@@ -9,7 +9,7 @@ function Today() {
   const language = useSearchParams().get("language");
   if (!isLanguage(language)) return <p className="text-destructive">Ungültiger Link.</p>;
   // Grammatik gibt es nur für Latein; andere Fächer: reiner Vokabelmix
-  return <PracticeSession key={language} language={language} mode="leitner" withGrammar={language === "latein"} />;
+  return <PracticeSession key={language} language={language} mode="leitner" today />;
 }
 
 /** Heute-Mix (ALE-104): fällige Vokabeln mit fälliger Grammatik gemischt. */

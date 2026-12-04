@@ -41,11 +41,12 @@ type Item = TodayItem<PracticeCard, GrammarItem>;
 const keepFocus = (e: React.MouseEvent) => e.preventDefault();
 
 /**
- * Abfragen, Testmodus und Fehlerliste. `withGrammar` (Heute-Mix, ALE-104, nur Latein): zusätzlich die Runde „Fällige
- * Grammatik“ laden und zwischen die fälligen Karten mischen; ohne freigeschaltete oder fällige Grammatik bleibt es ein
- * reiner Vokabelmix. Ein Fehler beim Laden der Grammatik blockiert die Vokabeln nicht.
+ * Abfragen, Testmodus und Fehlerliste. `today` (Heute-Mix, ALE-104): fällige Karten; bei Latein zusätzlich die Runde
+ * „Fällige Grammatik“ dazwischen gemischt. Ohne freigeschaltete oder fällige Grammatik (und in anderen Fächern) bleibt
+ * es ein reiner Vokabelmix. Ein Fehler beim Laden der Grammatik blockiert die Vokabeln nicht.
  */
-export function PracticeSession({ language, mode, lessonId, withGrammar = false }: { language: Language; mode: Mode; lessonId?: string; withGrammar?: boolean }) {
+export function PracticeSession({ language, mode, lessonId, today = false }: { language: Language; mode: Mode; lessonId?: string; today?: boolean }) {
+  const withGrammar = today && language === "latein";
   const [items, setItems] = useState<Item[] | null>(null);
   const [grammarError, setGrammarError] = useState(false);
   const [error, setError] = useState<Error | null>(null);
@@ -119,7 +120,7 @@ export function PracticeSession({ language, mode, lessonId, withGrammar = false 
   if (error) return <ErrorMessage error={error} />;
   if (!items) return <p className="text-muted-foreground">Lade …</p>;
 
-  const title = withGrammar ? TODAY_TITLE : MODE_TITLES[mode];
+  const title = today ? TODAY_TITLE : MODE_TITLES[mode];
   const graded = (correct: boolean) => setStats((s) => (correct ? { ...s, correct: s.correct + 1 } : { ...s, wrong: s.wrong + 1 }));
   // Kettenschritte zählen einzeln, deshalb im Heute-Mix die Zahl der Antworten statt der Aufgaben
   const total = withGrammar ? stats.correct + stats.wrong : items.length;
