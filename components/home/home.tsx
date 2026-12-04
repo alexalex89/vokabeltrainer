@@ -149,8 +149,10 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
               <CardContent className="space-y-3">
                 <p className="text-sm text-muted-foreground">
                   {/* die Runde nimmt höchstens SESSION_LIMIT Karten */}
-                  {todayCards === 1 ? "1 fällige Vokabel" : `${todayCards} fällige Vokabeln`}
-                  {hasTopics && " und fällige Grammatik"} in einer Runde.
+                  {todayCards === 0 && hasTopics
+                    ? "Fällige Grammatik"
+                    : `${todayCards === 1 ? "1 fällige Vokabel" : `${todayCards} fällige Vokabeln`}${hasTopics ? " und fällige Grammatik" : ""}`}{" "}
+                  in einer Runde.
                 </p>
                 <Button asChild className={cn("h-11 w-full md:h-9", overview.due === 0 && !hasTopics && "pointer-events-none opacity-50")}>
                   <Link href={`/heute?language=${language}`}>Heute lernen</Link>

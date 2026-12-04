@@ -933,6 +933,11 @@ describe("ALE-104: Einordnen und Form → Lernform", () => {
     ]);
   });
 
+  it("lemma: logs the form without macrons", async () => {
+    await lemmaPost({ ...lemmaBody, form: "Puellām" });
+    expect(mockPrisma.grammarAttempt.create.mock.calls[0][0].data.features.form).toBe("puellam");
+  });
+
   it("lemma: wrong lemma or wrong meaning is wrong", async () => {
     expect((await (await lemmaPost({ ...lemmaBody, lemma: "v6", meaning: "v6" })).json()).correct).toBe(false);
     expect((await (await lemmaPost({ ...lemmaBody, meaning: "v6" })).json()).correct).toBe(false);

@@ -5,6 +5,7 @@ import { GRAMMAR_LOCKED_MESSAGE, WORD_NOT_USABLE_MESSAGE, loadUnlocked, loadWord
 import { featuresFor } from "@/lib/latin/skills";
 import { recordGrammarProgress } from "@/lib/latin/progress";
 import { checkLemma, gradeLemma, lemmaSkills, type LemmaCandidate } from "@/lib/latin/tasks";
+import { plain } from "@/lib/latin/forms";
 import { NextRequest, NextResponse } from "next/server";
 
 /**
@@ -42,7 +43,7 @@ export async function POST(req: NextRequest) {
           skillKey: a.skillKey,
           taskType: "lemma",
           vocabId: result.expected[0] ?? null,
-          features: { form: a.form, candidates: a.candidates, lemma: a.lemma, meaning: a.meaning },
+          features: { form: plain(a.form), candidates: a.candidates, lemma: a.lemma, meaning: a.meaning },
           correct: result.correct,
         },
       });

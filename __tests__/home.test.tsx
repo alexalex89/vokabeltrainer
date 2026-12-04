@@ -193,6 +193,12 @@ describe("Home: Einprägen and Abfragen (ALE-96)", () => {
     expect(await screen.findByTestId("today-card")).toHaveTextContent("20 fällige Vokabeln und fällige Grammatik in einer Runde.");
   });
 
+  it("ALE-104: no due vocabs but unlocked grammar: the Heute card offers the due grammar", async () => {
+    respond(fetchMock, { ...withLessons, due: 0 });
+    render(<Home />);
+    expect(await screen.findByTestId("today-card")).toHaveTextContent("Fällige Grammatik in einer Runde.");
+  });
+
   it("ALE-104: without unlocked grammar the Heute card is a pure vocab mix", async () => {
     respond(fetchMock, withLessons, ALL, []);
     render(<Home />);
