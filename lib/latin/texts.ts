@@ -111,12 +111,20 @@ export function learningForm(bw: BookWord): string {
   return bw.term.trim() + bookForms(bw);
 }
 
-/** Gültige Schreibweisen eines sonstigen Wortes: das Kopfwort ohne Längenzeichen, Alternativen mit „/“. */
-function otherForms(term: string): string[] {
-  return parseHeadword(term)
-    .lemma.split("/")
-    .map((s) => plain(s))
-    .filter(Boolean);
+/**
+ * Gültige Schreibweisen eines sonstigen Wortes: das Kopfwort ohne Längenzeichen und ohne Klammerzusatz („ad (+ Akk.)“),
+ * Alternativen mit „/“. Leer, wenn es sich nicht prüfen lässt: Angaben nach einem Komma („bonus, a, um“, „hic, haec, hoc“)
+ * zeigen ein deklinierbares Wort an, dessen Formen und Kongruenz der Generator nicht kennt; Ausdrücke aus mehreren Wörtern
+ * passen nicht auf ein Wort im Text.
+ */
+export function otherForms(term: string): string[] {
+  const head = parseHeadword(term);
+  if (head.genitive) return [];
+  const forms = head.lemma
+    .replace(/\([^)]*\)/g, "")
+    .split("/")
+    .map((x) => plain(x));
+  return forms.some((f) => !f || /\s/.test(f)) ? [] : forms;
 }
 
 const CASE_OF_ROLE: Partial<Record<TextRole, { prefix: string; label: string }>> = {
@@ -144,7 +152,8 @@ function checkWord(tw: TextWord, index: number, sentence: number, book: Book, is
     if (tw.key !== null) issue(`${quote(tw.form)} (${bw.term}) hat keine Bestimmung.`);
     if (tw.role !== "sonstiges") issue(`${quote(tw.form)} (${bw.term}): Rolle ${TEXT_ROLE_LABELS[tw.role]} passt nicht, nur Verben und Substantive sind Satzglieder.`);
     const forms = otherForms(bw.term);
-    if (!forms.includes(plain(tw.form))) issue(`${quote(tw.form)} passt nicht zu ${bw.term}, erwartet ${forms.map(quote).join(" oder ")}.`);
+    if (!forms.length) issue(`${quote(tw.form)} (${bw.term}) ist nicht prüfbar: deklinierbares Wort oder Ausdruck aus mehreren Wörtern.`);
+    else if (!forms.includes(plain(tw.form))) issue(`${quote(tw.form)} passt nicht zu ${bw.term}, erwartet ${forms.map(quote).join(" oder ")}.`);
     return null;
   }
   const lex = bw.lexeme;
@@ -195,6 +204,9 @@ function checkClause(clause: number, all: readonly TextWord[], checked: readonly
   if (paradigm === "posse") issue(`${quote(verb.word.form)}: posse braucht einen Infinitiv und ist in den Texten nicht vorgesehen.`, verb.index);
   if (paradigm === "esse" && all.some((w) => w.role === "akk-objekt" || w.role === "dat-objekt")) issue(`${quote(verb.word.form)}: esse steht ohne Objekt.`, verb.index);
   if (paradigm !== "esse" && all.some((w) => w.role === "praedikatsnomen")) issue(`Prädikatsnomen nur bei esse, Prädikat ist ${quote(verb.word.form)}.`);
+  for (const pn of checked.filter((c) => c.word.role === "praedikatsnomen" && isNounKey(c.word.key))) {
+    if (numerus(pn.word.key!) !== numerus(verb.word.key)) issue(`Prädikatsnomen ${quote(pn.word.form)} (${describe(pn.word.key!)}) passt im Numerus nicht zu ${quote(verb.word.form)}.`, pn.index);
+  }
 
   const subjects = checked.filter((c) => c.word.role === "subjekt" && isNounKey(c.word.key));
   if (!subjects.length) return;
@@ -282,7 +294,9 @@ export function parseTextContent(body: unknown): Parsed<TextContent> {
   if (typeof body !== "object" || body === null) return { ok: false, error: "body must be an object" };
   const b = body as Record<string, unknown>;
   if (typeof b.title !== "string" || !b.title.trim() || b.title.length > TEXT_LIMITS.title) return { ok: false, error: `title is required (max ${TEXT_LIMITS.title})` };
-  if (typeof b.translation !== "string" || b.translation.length > TEXT_LIMITS.translation) return { ok: false, error: `translation must be a string (max ${TEXT_LIMITS.translation})` };
+  if (typeof b.translation !== "string" || !b.translation.trim() || b.translation.length > TEXT_LIMITS.translation) {
+    return { ok: false, error: `translation is required (max ${TEXT_LIMITS.translation})` };
+  }
   if (!Array.isArray(b.sentences) || b.sentences.length < 1 || b.sentences.length > TEXT_LIMITS.sentences) {
     return { ok: false, error: `sentences must be a list of 1 to ${TEXT_LIMITS.sentences}` };
   }

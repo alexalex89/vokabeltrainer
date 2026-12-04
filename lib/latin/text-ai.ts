@@ -1,7 +1,7 @@
 import { NOUN_KEYS, VERB_KEYS, describe, generate, isVerbKey, type FeatureKey } from "@/lib/latin/forms";
 import { featuresFor } from "@/lib/latin/skills";
 import { DEFAULT_OPENAI_MODEL, OPENAI_TIMEOUT_MS, OPENAI_URL } from "@/lib/photo-import";
-import { PUNCTUATION, TEXT_ROLES, parseTextContent, type Book, type TextContent } from "@/lib/latin/texts";
+import { PUNCTUATION, TEXT_ROLES, otherForms, parseTextContent, type Book, type TextContent } from "@/lib/latin/texts";
 
 /**
  * Texterzeugung per OpenAI (ALE-105), Muster wie der Foto-Import (lib/photo-import.ts): strukturierte Antwort per
@@ -39,7 +39,7 @@ export function promptWords(book: Book): PromptWord[] {
   const words = [...book.words.values()].flatMap((bw) => {
     const footnote = !book.selectedLessonIds.has(bw.lessonId);
     const base = { vocabId: bw.vocabId, term: bw.term, wordType: bw.wordType, meanings: bw.meanings, footnote };
-    if (bw.wordType !== "verb" && bw.wordType !== "noun") return [{ ...base, forms: [] }];
+    if (bw.wordType !== "verb" && bw.wordType !== "noun") return otherForms(bw.term).length ? [{ ...base, forms: [] }] : [];
     if (!bw.lexeme) return [];
     const free = featuresFor(bw.lexeme, book.unlocked);
     const forms = generate(bw.lexeme).filter((f) => free.has(f.key));
@@ -53,7 +53,7 @@ const WORD_TYPE_LABEL: Record<string, string> = { verb: "Verb", noun: "Substanti
 
 function wordLine(w: PromptWord): string {
   const kind = WORD_TYPE_LABEL[w.wordType] ?? "unveränderlich";
-  const forms = w.forms.length ? ` | Formen: ${w.forms.map((f) => `${f.key}=${f.form}`).join(", ")}` : "";
+  const forms = w.forms.length ? ` | Formen: ${w.forms.map((f) => `${f.key}=${f.form}`).join(", ")}` : ` | Form: ${otherForms(w.term).join(" oder ")}`;
   return `${w.ref} | ${w.term} | ${kind} | ${w.meanings.join("; ")}${forms}`;
 }
 
@@ -63,7 +63,7 @@ export function buildTextPrompt(words: readonly PromptWord[]): string {
   const extra = words.filter((w) => w.footnote);
   return [
     "Du schreibst einen kurzen lateinischen Übungstext (3 bis 6 Sätze, 25 bis 50 Wörter) für Schüler im ersten Lateinjahr, mit einer deutschen Musterübersetzung.",
-    "Verwende ausschließlich Wörter aus den Listen unten, und zwar nur in den dort angegebenen Formen; schreibe ohne Längenzeichen. Unveränderliche Wörter nur genau so, wie sie in der Liste stehen (ohne Zusätze nach dem Komma).",
+    "Verwende ausschließlich Wörter aus den Listen unten, und zwar nur in den dort angegebenen Formen; schreibe ohne Längenzeichen.",
     "Keine Eigennamen, keine Adjektive in gebeugter Form, keine Präpositionen mit Ablativ, kein Genitiv, kein Ablativ, keine anderen Zeiten als Präsens Aktiv.",
     "Verwende überwiegend die Lernwörter. Zusatzwörter nur sparsam (höchstens drei verschiedene); sie bekommen im Text eine Fußnote.",
     "Grammatik: Das Prädikat stimmt in Person und Numerus mit dem Subjekt überein (3. Person; mehrere mit et verbundene Subjekte → Plural). posse nicht verwenden. esse nur ohne Objekt, gegebenenfalls mit Prädikatsnomen im Nominativ.",
@@ -128,7 +128,7 @@ export function mapGenerated(raw: unknown, words: readonly PromptWord[]): TextCo
   const byRef = new Map(words.map((w) => [w.ref, w.vocabId]));
   const r = (typeof raw === "object" && raw !== null ? raw : {}) as { titel?: unknown; saetze?: unknown; uebersetzung?: unknown };
   const sentences = (Array.isArray(r.saetze) ? r.saetze : []).map((s) => ({
-    words: (Array.isArray((s as { woerter?: unknown })?.woerter) ? (s as { woerter: RawWord[] }).woerter : []).map((w) => ({
+    words: (Array.isArray((s as { woerter?: unknown })?.woerter) ? (s as { woerter: unknown[] }).woerter : []).map((x) => (typeof x === "object" && x !== null ? (x as RawWord) : {})).map((w) => ({
       form: typeof w.form === "string" ? w.form.trim() : w.form,
       wordId: typeof w.wort === "string" ? (byRef.get(w.wort.trim()) ?? null) : null,
       key: w.bestimmung ?? null,
@@ -181,7 +181,12 @@ export async function generateText(opts: GenerateOptions): Promise<{ content: Te
     console.error("OpenAI error", res.status, detail.slice(0, 500));
     throw new TextGenerationError(`Texterzeugung fehlgeschlagen (OpenAI ${res.status}).`, 502);
   }
-  const json = (await res.json()) as { choices?: { message?: { content?: string | null; refusal?: string | null } }[] };
+  let json: { choices?: { message?: { content?: string | null; refusal?: string | null } }[] };
+  try {
+    json = await res.json();
+  } catch {
+    throw new TextGenerationError("Antwort von OpenAI war kein gültiges JSON.", 502);
+  }
   const message = json.choices?.[0]?.message;
   if (message?.refusal) throw new TextGenerationError(`Texterzeugung abgelehnt: ${message.refusal}`, 502);
   let parsed: unknown;

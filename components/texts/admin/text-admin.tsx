@@ -189,7 +189,13 @@ export function TextAdmin() {
 }
 
 function Issues({ check }: { check: TextCheck }) {
-  if (check.ok) return <p className="text-sm text-muted-foreground">Prüfung bestanden: Formen und Kongruenz stimmen.</p>;
+  if (check.ok) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Automatische Prüfung bestanden: Formen, Kasus der Satzglieder und Kongruenz stimmen mit der Analyse der KI überein. Ob die Analyse zum Satz passt, bitte vor dem Freigeben selbst gegenlesen.
+      </p>
+    );
+  }
   return (
     <div role="alert" className="space-y-1">
       <p className="text-sm font-medium text-destructive">Prüffehler – so lässt sich der Text nicht freigeben:</p>

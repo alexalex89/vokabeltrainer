@@ -14,6 +14,7 @@ const WORDS: BookWord[] = [
   { ...base, vocabId: "id-laudare", lessonId: "l1", term: "laudāre", wordType: "verb", lexeme: lex("conj-a", "laud", "laudare", "id-laudare") },
   { ...base, vocabId: "id-videre", lessonId: "l1", term: "vidēre", wordType: "verb", lexeme: lex("conj-e", "vid", "videre", "id-videre") },
   { ...base, vocabId: "id-et", lessonId: "l1", term: "et", wordType: "other", lexeme: null },
+  { ...base, vocabId: "id-bonus", lessonId: "l1", term: "bonus, a, um", wordType: "other", lexeme: null },
   { ...base, vocabId: "id-marcus", lessonId: "l1", term: "Mārcus", wordType: "noun", lexeme: null, reason: "Eigenname" },
 ];
 const book = (over: Partial<Book> = {}): Book => ({ words: new Map(WORDS.map((w) => [w.vocabId, w])), selectedLessonIds: new Set(["l1"]), unlocked: ALL_UNLOCKED, ...over });
@@ -43,6 +44,10 @@ describe("promptWords (ALE-105)", () => {
     expect(words[3].forms).toEqual([]);
   });
 
+  it("leaves out declinable other words such as adjectives", () => {
+    expect(promptWords(book()).map((w) => w.vocabId)).not.toContain("id-bonus");
+  });
+
   it("leaves out nouns and verbs without a free form in the chosen lessons", () => {
     const unlocked = unlockedFrom([{ skills: ["subst.nom", "subst.dekl-o", "verb.3p", "verb.konj-a"] }]);
     const words = promptWords(book({ unlocked }));
@@ -57,6 +62,7 @@ describe("prompt and schema (ALE-105)", () => {
     expect(prompt).toContain("w1 | servus | Substantiv | Sklave | Formen: nom.sg=servus");
     expect(prompt).toContain("Zusatzwörter (mit Fußnote):");
     expect(prompt).not.toContain("id-servus");
+    expect(prompt).toContain("w4 | et | unveränderlich | x | Form: et");
     expect(prompt).toMatch(/ohne Längenzeichen/);
   });
 
@@ -79,6 +85,9 @@ describe("mapGenerated (ALE-105)", () => {
   it("rejects answers that break the structure or the limits", () => {
     expect(() => mapGenerated({ ...GOOD, saetze: [] }, promptWords(book()))).toThrow(TextGenerationError);
     expect(() => mapGenerated({ ...GOOD, titel: "" }, promptWords(book()))).toThrow(TextGenerationError);
+    expect(() => mapGenerated({ ...GOOD, uebersetzung: "" }, promptWords(book()))).toThrow(TextGenerationError);
+    expect(() => mapGenerated({ ...GOOD, saetze: [{ woerter: [null] }] }, promptWords(book()))).toThrow(TextGenerationError);
+    expect(() => mapGenerated({ ...GOOD, saetze: [null] }, promptWords(book()))).toThrow(TextGenerationError);
   });
 });
 
@@ -115,6 +124,7 @@ describe("generateText (ALE-105)", () => {
     await expect(generateText({ words, apiKey: "k", fetchImpl: vi.fn().mockResolvedValue(reply(GOOD, { refusal: "no" })) })).rejects.toMatchObject({ status: 502 });
     await expect(generateText({ words, apiKey: "k", fetchImpl: vi.fn().mockResolvedValue(reply("{kaputt")) })).rejects.toMatchObject({ status: 502 });
     await expect(generateText({ words, apiKey: "k", fetchImpl: vi.fn().mockRejectedValue(new TypeError("offline")) })).rejects.toMatchObject({ status: 502 });
+    await expect(generateText({ words, apiKey: "k", fetchImpl: vi.fn().mockResolvedValue(new Response("<html>", { status: 200 })) })).rejects.toMatchObject({ status: 502 });
     err.mockRestore();
   });
 });
