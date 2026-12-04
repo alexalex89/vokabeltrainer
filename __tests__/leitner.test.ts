@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  dueDayNumber,
   nextBox,
   isDue,
   berlinDayNumber,
@@ -148,5 +149,24 @@ describe("rankErrors", () => {
   it("returns at most the session limit", () => {
     const attempts = Array.from({ length: 30 }, (_, i) => att(String(i), false, 1, now));
     expect(rankErrors(attempts, now)).toHaveLength(SESSION_LIMIT);
+  });
+});
+
+describe("dueDayNumber (ALE-104)", () => {
+  const day = (iso: string) => berlinDayNumber(new Date(iso));
+  const now = new Date("2026-11-29T12:00:00Z");
+  it("never asked or box 1: today", () => {
+    expect(dueDayNumber({ box: 3, lastAskedAt: null }, now)).toBe(day("2026-11-29T12:00:00Z"));
+    expect(dueDayNumber({ box: 1, lastAskedAt: new Date("2026-11-20T12:00:00Z") }, now)).toBe(day("2026-11-29T12:00:00Z"));
+  });
+  it("box interval in Berlin calendar days, consistent with isDue", () => {
+    // 23:30 UTC am 27.11. ist in Berlin schon der 28.11.
+    const asked = new Date("2026-11-27T23:30:00Z");
+    expect(dueDayNumber({ box: 2, lastAskedAt: asked }, now)).toBe(day("2026-11-29T00:30:00Z"));
+    expect(dueDayNumber({ box: 5, lastAskedAt: asked }, now)).toBe(day("2026-11-28T12:00:00Z") + 14);
+    for (const box of [2, 3, 4, 5]) {
+      const due = dueDayNumber({ box, lastAskedAt: asked }, now);
+      expect(isDue({ box, lastAskedAt: asked }, now)).toBe(due <= berlinDayNumber(now));
+    }
   });
 });

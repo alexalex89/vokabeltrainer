@@ -176,6 +176,25 @@ describe("Home: Einprägen and Abfragen (ALE-96)", () => {
     expect(within(card).getAllByRole("link").map((l) => l.textContent)).toEqual(["Nachschlagen", "Grammatik ansehen"]);
   });
 
+  it("ALE-104: the Heute card mixes due vocabs with due grammar, only for Latin", async () => {
+    respond(fetchMock, withLessons);
+    render(<Home />);
+    const card = await screen.findByTestId("today-card");
+    expect(card).toHaveTextContent("5 fällige Vokabeln und fällige Grammatik in einer Runde.");
+    expect(within(card).getByRole("link", { name: "Heute lernen" })).toHaveAttribute("href", "/heute?language=latein");
+    fireEvent.click(screen.getByRole("tab", { name: "Englisch" }));
+    expect(await screen.findByText("Abfragen (Karteikasten)")).toBeInTheDocument();
+    expect(screen.queryByTestId("today-card")).not.toBeInTheDocument();
+  });
+
+  it("ALE-104: without unlocked grammar the Heute card is a pure vocab mix", async () => {
+    respond(fetchMock, withLessons, ALL, []);
+    render(<Home />);
+    const card = await screen.findByTestId("today-card");
+    expect(card).toHaveTextContent("5 fällige Vokabeln in einer Runde.");
+    expect(card).not.toHaveTextContent("Grammatik");
+  });
+
   it("calls the Leitner card Abfragen (Karteikasten)", async () => {
     respond(fetchMock, withLessons);
     render(<Home />);

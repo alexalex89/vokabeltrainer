@@ -137,6 +137,24 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
 
       {overview && language && overview.total > 0 && (
         <>
+          {/* ALE-104: Heute-Mix aus fälligen Vokabeln und fälliger Grammatik (nur Latein hat Grammatik) */}
+          {language === "latein" && (
+            <Card data-testid="today-card">
+              <CardHeader>
+                <CardTitle>Heute</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <p className="text-sm text-muted-foreground">
+                  {overview.due === 1 ? "1 fällige Vokabel" : `${overview.due} fällige Vokabeln`}
+                  {hasTopics && " und fällige Grammatik"} in einer Runde.
+                </p>
+                <Button asChild className={cn("h-11 w-full md:h-9", overview.due === 0 && !hasTopics && "pointer-events-none opacity-50")}>
+                  <Link href={`/heute?language=${language}`}>Heute lernen</Link>
+                </Button>
+              </CardContent>
+            </Card>
+          )}
+
           <Card>
             <CardHeader>
               <CardTitle>Karteikasten</CardTitle>

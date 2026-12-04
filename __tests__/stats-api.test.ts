@@ -5,6 +5,7 @@ const mockPrisma = vi.hoisted(() => ({
   vocab: { findMany: vi.fn() },
   attempt: { findMany: vi.fn() },
   grammarAttempt: { findMany: vi.fn() },
+  grammarProgress: { findMany: vi.fn() },
   lesson: { findMany: vi.fn() },
   user: { upsert: vi.fn(), findUnique: vi.fn() },
 }));
@@ -37,6 +38,7 @@ const allDates = [...languageAttempts.map((a) => ({ createdAt: a.createdAt })), 
 
 function setup() {
   mockPrisma.grammarAttempt.findMany.mockResolvedValue([]);
+  mockPrisma.grammarProgress.findMany.mockResolvedValue([]);
   mockPrisma.lesson.findMany.mockResolvedValue(lessons);
   mockPrisma.vocab.findMany.mockResolvedValue(vocabs);
   mockPrisma.user.upsert.mockResolvedValue({ id: "u1", classId: null, schoolClass: null });
@@ -98,6 +100,26 @@ describe("GET /api/stats", () => {
     const attemptCalls = mockPrisma.attempt.findMany.mock.calls.map((c) => c[0]);
     expect(attemptCalls).toContainEqual(expect.objectContaining({ where: { userId: "u1", vocab: visible } }));
     expect(attemptCalls).toContainEqual({ where: { userId: "u1" }, select: { createdAt: true } });
+  });
+
+  it("ALE-104: skill overview for Latin from the user's own progress, catalog order, with due day; empty for other languages", async () => {
+    mockPrisma.grammarProgress.findMany.mockResolvedValue([
+      { userId: "u1", skillKey: "subst.dat", mode: "bilden", box: 1, correctCount: 0, wrongCount: 2, lastAskedAt: at("2026-11-29"), lastWrongAt: at("2026-11-29") },
+      { userId: "u1", skillKey: "subst.dat", mode: "erkennen", box: 3, correctCount: 5, wrongCount: 1, lastAskedAt: at("2026-11-28"), lastWrongAt: null },
+      { userId: "u1", skillKey: "subst.nom", mode: "erkennen", box: 2, correctCount: 1, wrongCount: 0, lastAskedAt: at("2026-11-27"), lastWrongAt: null },
+      { userId: "u1", skillKey: "subst.alt", mode: "erkennen", box: 2, correctCount: 1, wrongCount: 0, lastAskedAt: null, lastWrongAt: null },
+    ]);
+    const body = await (await GET(makeReq("/api/stats?language=latein&lessonId=l2"))).json();
+    expect(mockPrisma.grammarProgress.findMany).toHaveBeenCalledWith({ where: { userId: "u1" } });
+    expect(body.skills).toEqual([
+      { skillKey: "subst.nom", label: "Nominativ (Sg. und Pl.)", mode: "erkennen", box: 2, correct: 1, wrong: 0, due: true, dueDay: "2026-11-29" },
+      { skillKey: "subst.dat", label: "Dativ (Sg. und Pl.)", mode: "erkennen", box: 3, correct: 5, wrong: 1, due: false, dueDay: "2026-12-01" },
+      { skillKey: "subst.dat", label: "Dativ (Sg. und Pl.)", mode: "bilden", box: 1, correct: 0, wrong: 2, due: true, dueDay: "2026-11-29" },
+    ]);
+    mockPrisma.grammarProgress.findMany.mockClear();
+    const en = await (await GET(makeReq("/api/stats?language=englisch"))).json();
+    expect(en.skills).toEqual([]);
+    expect(mockPrisma.grammarProgress.findMany).not.toHaveBeenCalled();
   });
 
   it("without a Pangolin user: readable 403", async () => {

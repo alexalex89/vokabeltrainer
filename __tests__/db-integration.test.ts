@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
-import { as, jsonReq, makeReq, params } from "./helpers";
+import { as, jsonReq, makeReq, params, taskVocabIds } from "./helpers";
 
 /**
  * Läuft gegen eine echte SQLite-Datei mit allen Migrationen (wie `prisma migrate deploy`, in Namensreihenfolge): prüft Driver-Adapter,
@@ -245,6 +245,48 @@ describe("database integration", () => {
     expect(await prisma.user.count({ where: { remoteUser: { not: null } } })).toBeGreaterThan(0);
   });
 
+  it("ALE-104: sort and lemma answers – visible words only, attempt and progress in erkennen, streak", async () => {
+    const tb = await prisma.textbook.create({ data: { name: "Einordnen", language: "latein" } });
+    const open = await prisma.lesson.create({ data: { textbookId: tb.id, name: "Frei", releasedToAll: true } });
+    const locked = await prisma.lesson.create({ data: { textbookId: tb.id, name: "Gesperrt" } });
+    const rosa = await prisma.vocab.create({ data: { lessonId: open.id, term: "rosa", meanings: ["Rose"], wordType: "noun", genus: "f" } });
+    const via = await prisma.vocab.create({ data: { lessonId: open.id, term: "via", meanings: ["Weg"], wordType: "noun", genus: "f" } });
+    const nunc = await prisma.vocab.create({ data: { lessonId: open.id, term: "nunc", meanings: ["jetzt"], wordType: "other" } });
+    const hidden = await prisma.vocab.create({ data: { lessonId: locked.id, term: "tum", meanings: ["dann"], wordType: "other" } });
+    const { POST: sort } = await import("@/app/api/grammar/sort/answer/route");
+    const { POST: lemma } = await import("@/app/api/grammar/lemma/answer/route");
+    const items = [
+      { vocabId: rosa.id, form: "rosam", cell: "akk.sg" },
+      { vocabId: rosa.id, form: "rosis", cell: "dat.pl" },
+      { vocabId: via.id, form: "via", cell: "nom.sg" },
+      { vocabId: nunc.id, form: "nunc", cell: null },
+    ];
+    const ok = await sort(jsonReq("/api/grammar/sort/answer", "POST", { skillKey: "subst.dat", items }, as("user-s1")));
+    expect(ok.status).toBe(200);
+    expect((await ok.json()).correct).toBe(true);
+    const user = await prisma.user.findFirstOrThrow({ where: { remoteUser: "user-s1" } });
+    expect(await prisma.grammarAttempt.findFirst({ where: { userId: user.id } })).toMatchObject({ taskType: "sort", skillKey: "subst.dat", vocabId: null, correct: true });
+    const modes = await prisma.grammarProgress.findMany({ where: { userId: user.id }, orderBy: { skillKey: "asc" } });
+    expect(modes.map((m) => [m.skillKey, m.mode, m.box])).toEqual([
+      ["subst.akk", "erkennen", 2],
+      ["subst.dat", "erkennen", 2],
+      ["subst.dekl-a", "erkennen", 2],
+      ["subst.nom", "erkennen", 2],
+    ]);
+    // Falle aus einer gesperrten Lektion: 404
+    const withHidden = [...items.slice(0, 3), { vocabId: hidden.id, form: "tum", cell: null }];
+    expect((await sort(jsonReq("/api/grammar/sort/answer", "POST", { skillKey: "subst.dat", items: withHidden }, as("user-s1")))).status).toBe(404);
+
+    const l = await lemma(jsonReq("/api/grammar/lemma/answer", "POST", { skillKey: "subst.nom-akk", form: "vias", candidates: [rosa.id, via.id], lemma: rosa.id, meaning: rosa.id }, as("user-s1")));
+    expect(await l.json()).toMatchObject({ correct: false, expected: [via.id], solution: "„vias“ gehört zu via – „Weg“." });
+    expect(await prisma.grammarAttempt.count({ where: { userId: user.id } })).toBe(2);
+    const stats = await (await (await import("@/app/api/stats/route")).GET(makeReq("/api/stats?language=latein", as("user-s1")))).json();
+    expect(stats.streak.practicedToday).toBe(true);
+    expect(stats.skills.find((r: { skillKey: string; mode: string }) => r.skillKey === "subst.akk" && r.mode === "erkennen")).toMatchObject({ box: 1, correct: 1, wrong: 1, due: true });
+    // Wörter dieses Tests nicht in die folgenden Tests tragen (alle teilen sich die Datenbank)
+    await prisma.textbook.delete({ where: { id: tb.id } });
+  });
+
   it("ALE-99: form trainer – only released Latin words, stateless grading, streak, reset and legacy check", async () => {
     const tb = await prisma.textbook.create({ data: { name: "Grammatikbuch", language: "latein" } });
     const open = await prisma.lesson.create({ data: { textbookId: tb.id, name: "Frei", releasedToAll: true } });
@@ -257,7 +299,8 @@ describe("database integration", () => {
     const { POST: answer } = await import("@/app/api/grammar/answer/route");
     const got = await (await tasks(makeReq("/api/grammar/tasks?topic=dativ", as("user-g1")))).json();
     expect(got.tasks.length).toBe(10);
-    expect(new Set(got.tasks.map((t: { vocabId: string }) => t.vocabId))).toEqual(new Set([puella.id]));
+    // ALE-104: auch Einordnen und Form → Lernform nur mit dem freigegebenen, übbaren Wort
+    expect(new Set(got.tasks.flatMap(taskVocabIds))).toEqual(new Set([puella.id]));
     expect(await prisma.latinLexeme.findUnique({ where: { vocabId: victor.id } })).toMatchObject({ status: "unsure", reason: "Genitiv fehlt" });
 
     // Genitiv nachtragen: neu klassifiziert, danach übbar

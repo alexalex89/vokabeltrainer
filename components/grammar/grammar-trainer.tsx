@@ -1,20 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { ErrorMessage } from "@/components/error-message";
-import { api, jsonInit } from "@/lib/client";
-import { describe, isVerbKey, type FeatureKey, type TableRow } from "@/lib/latin/forms";
-import { TOPICS, TOPIC_LABELS, type GradeOutcome, type Task, type Topic } from "@/lib/latin/tasks";
+import { api } from "@/lib/client";
+import { TOPICS, TOPIC_LABELS, type Task, type Topic } from "@/lib/latin/tasks";
 import { SENTENCE_EXERCISES, SENTENCE_EXERCISE_LABELS, isSentenceExercise, type SentenceExercise, type SentenceTask } from "@/lib/latin/sentences";
 import { SentenceTaskView } from "@/components/grammar/sentence-task";
-import { cn } from "@/lib/utils";
+import { FormTaskView } from "@/components/grammar/form-task";
+import type { TaskViewProps } from "@/components/grammar/task-common";
 
-/** Knöpfe nehmen beim Antippen keinen Fokus: das Textfeld behält ihn, die Bildschirmtastatur bleibt offen. */
-const keepFocus = (e: React.MouseEvent) => e.preventDefault();
+export { FeatureGrid, FormTable, NewBadge } from "@/components/grammar/feature-grid";
 
 export const QUICK_TOPICS: readonly Topic[] = ["dativ", "esse-posse"];
 
@@ -142,19 +140,6 @@ export function GrammarTopics() {
   );
 }
 
-const VERB_ROWS: [FeatureKey, FeatureKey][] = [
-  ["1sg", "1pl"],
-  ["2sg", "2pl"],
-  ["3sg", "3pl"],
-];
-const NOUN_ROWS: [FeatureKey, FeatureKey][] = [
-  ["nom.sg", "nom.pl"],
-  ["akk.sg", "akk.pl"],
-  ["dat.sg", "dat.pl"],
-];
-const rowsFor = (key: FeatureKey) => (isVerbKey(key) ? VERB_ROWS : NOUN_ROWS);
-const rowLabel = (key: FeatureKey) => describe(key).replace(/ (Sg|Pl)\.$/, "");
-
 /** Warum eine Runde leer ist (ALE-100: Thema gesperrt; ALE-101: nichts fällig bzw. keine Wörter). */
 type EmptyReason = "locked" | "nothing-due" | "no-words" | null;
 
@@ -163,21 +148,9 @@ export function GrammarTrainer({ topic }: { topic: TrainerTopic }) {
   const [tasks, setTasks] = useState<(Task | SentenceTask)[] | null>(null);
   const [empty, setEmpty] = useState<EmptyReason>(null);
   const [error, setError] = useState<Error | null>(null);
-  const [submitError, setSubmitError] = useState<Error | null>(null);
   const [index, setIndex] = useState(0);
-  const [step, setStep] = useState(0);
-  const [chainForms, setChainForms] = useState<string[]>([]);
-  const [chosen, setChosen] = useState<FeatureKey[]>([]);
-  const [input, setInput] = useState("");
-  const [result, setResult] = useState<GradeOutcome | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [hint, setHint] = useState(false);
   const [stats, setStats] = useState({ correct: 0, wrong: 0 });
   const [reload, setReload] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const nextButton = useRef<HTMLButtonElement>(null);
-  // Sperre gegen doppeltes Absenden (zwei schnelle Enter vor dem Neurendern)
-  const sending = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -187,8 +160,6 @@ export function GrammarTrainer({ topic }: { topic: TrainerTopic }) {
         setTasks(r.tasks);
         setEmpty(r.locked ? "locked" : (r.reason ?? null));
         setIndex(0);
-        setStep(0);
-        setChainForms([]);
         setStats({ correct: 0, wrong: 0 });
       })
       .catch((e: Error) => !cancelled && setError(e));
@@ -196,13 +167,6 @@ export function GrammarTrainer({ topic }: { topic: TrainerTopic }) {
       cancelled = true;
     };
   }, [topic, reload]);
-
-  const task = tasks?.[index];
-  useEffect(() => {
-    if (result) {
-      if (document.activeElement !== inputRef.current) nextButton.current?.focus();
-    } else inputRef.current?.focus();
-  }, [result, index, step]);
 
   if (error) return <ErrorMessage error={error} />;
   if (!tasks) return <p className="text-muted-foreground">Lade …</p>;
@@ -218,6 +182,7 @@ export function GrammarTrainer({ topic }: { topic: TrainerTopic }) {
     );
   }
 
+  const task = tasks[index];
   if (!task) {
     const total = stats.correct + stats.wrong;
     return (
@@ -245,217 +210,31 @@ export function GrammarTrainer({ topic }: { topic: TrainerTopic }) {
     );
   }
 
-  const header = (
-    <div className="flex items-center justify-between text-sm text-muted-foreground">
-      <span>{topicLabel(topic)}</span>
-      <span>
-        {index + 1} / {tasks.length} · ✓ {stats.correct} · ✗ {stats.wrong}
-      </span>
-    </div>
-  );
-
-  // ALE-103: Satzaufgabe (aus einer Satzübung oder der fälligen Grammatik)
-  if (task.type === "sentence") {
-    return (
-      <div className="space-y-4">
-        {header}
-        <Card>
-          <CardContent className="py-4 sm:py-6">
-            <SentenceTaskView
-              key={`${index}-${task.id}`}
-              task={task}
-              onGraded={(correct) => setStats((s) => (correct ? { ...s, correct: s.correct + 1 } : { ...s, wrong: s.wrong + 1 }))}
-              onNext={() => setIndex((i) => i + 1)}
-              onSkip={() => setIndex((i) => i + 1)}
-            />
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
-  const chainStep = task.type === "chain" ? task.steps[step] : null;
-  const base = task.type === "chain" ? (step === 0 ? task.start : chainForms[step - 1]) : null;
-  const usesInput = task.type !== "identify";
-
-  async function submit() {
-    if (!task || task.type === "sentence" || sending.current) return;
-    if (task.type === "identify" && chosen.length === 0) {
-      setHint(true);
-      return;
-    }
-    sending.current = true;
-    setSubmitting(true);
-    setSubmitError(null);
-    try {
-      const key = task.type === "chain" ? task.steps[step].key : task.key;
-      const answer = task.type === "identify" ? chosen : input;
-      const r = await api<GradeOutcome>("/api/grammar/answer", jsonInit("POST", { vocabId: task.vocabId, taskType: task.type, skillKey: task.skillKey, key, answer }));
-      setResult(r);
-      setStats((s) => (r.correct ? { ...s, correct: s.correct + 1 } : { ...s, wrong: s.wrong + 1 }));
-    } catch (e) {
-      setSubmitError(e as Error);
-    } finally {
-      sending.current = false;
-      setSubmitting(false);
-    }
-  }
-
-  function reset() {
-    setResult(null);
-    setChosen([]);
-    setInput("");
-    setSubmitError(null);
-    setHint(false);
-  }
-
-  /** Nächste Aufgabe, auch mitten in einer Kette (z. B. wenn das Wort nicht mehr geübt wird). */
-  function skip() {
-    setIndex((i) => i + 1);
-    setStep(0);
-    setChainForms([]);
-    reset();
-  }
-
-  function next() {
-    if (!task) return;
-    if (task.type === "chain" && result && step < task.steps.length - 1) {
-      // Nach einem Fehler geht die Kette mit der richtigen Form weiter
-      setChainForms((f) => [...f.slice(0, step), String(result.solution)]);
-      setStep((s) => s + 1);
-      reset();
-    } else skip();
-  }
-
-  function onSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (result) next();
-    else void submit();
-  }
-
-  const toggle = (key: FeatureKey) => {
-    setHint(false);
-    setChosen((c) => (c.includes(key) ? c.filter((k) => k !== key) : [...c, key]));
-  };
-  const expectedKeys = result && Array.isArray(result.expected) ? result.expected : [];
+  const graded = (correct: boolean) => setStats((s) => (correct ? { ...s, correct: s.correct + 1 } : { ...s, wrong: s.wrong + 1 }));
+  const next = () => setIndex((i) => i + 1);
 
   return (
     <div className="space-y-4">
-      {header}
-
-      <Card className={cn(result && (result.correct ? "border-success" : "border-destructive"))}>
-        <CardContent className="space-y-4 py-4 sm:py-6">
-          <div>
-            <div className="text-lg font-semibold break-words" data-testid="grammar-word">
-              {task.word.term}
-            </div>
-            <div className="text-sm text-muted-foreground break-words">{task.word.meanings.join(", ")}</div>
-          </div>
-
-          <form onSubmit={onSubmit} className="space-y-4">
-            {task.type === "identify" && (
-              <>
-                <p data-testid="grammar-prompt">
-                  Bestimme <span className="text-xl font-semibold">{task.form}</span>
-                  <span className="block text-sm text-muted-foreground">Tippe alle passenden Bestimmungen an.</span>
-                </p>
-                <div className="grid grid-cols-2 gap-2" role="group" aria-label="Bestimmungen">
-                  {/* nur freigeschaltete Merkmale (ALE-100), in der Reihenfolge des Rasters */}
-                  {rowsFor(task.chips[0] ?? task.key).flat().filter((key) => task.chips.includes(key)).map((key) => {
-                    const on = chosen.includes(key);
-                    const right = expectedKeys.includes(key);
-                    return (
-                      <Button
-                        key={key}
-                        type="button"
-                        aria-pressed={on}
-                        variant={on ? "default" : "outline"}
-                        // nach dem Prüfen nicht ausgegraut (disabled), damit die Auflösung lesbar bleibt
-                        aria-disabled={result ? true : undefined}
-                        className={cn(
-                          "h-11 text-base",
-                          result && "cursor-default",
-                          result && right && "border-2 border-success",
-                          result && on && !right && "border-2 border-destructive",
-                        )}
-                        onClick={() => !result && toggle(key)}
-                      >
-                        {result && right && <span aria-hidden>✓ </span>}
-                        {describe(key)}
-                      </Button>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-
-            {usesInput && (
-              <div className="space-y-1.5">
-                <label htmlFor="grammar-input" className="block" data-testid="grammar-prompt">
-                  {task.type === "build" ? (
-                    <>
-                      Bilde <span className="font-semibold">{task.label}</span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="text-sm text-muted-foreground">
-                        Formenkette, Schritt {step + 1} von {task.steps.length}
-                      </span>
-                      <span className="block">
-                        <span className="text-xl font-semibold">{base}</span> → <span className="font-semibold">{chainStep?.change}</span>
-                      </span>
-                    </>
-                  )}
-                </label>
-                <Input
-                  id="grammar-input"
-                  ref={inputRef}
-                  value={input}
-                  onChange={(e) => {
-                    if (result) return;
-                    const value = e.target.value;
-                    setInput(value);
-                  }}
-                  aria-readonly={result ? true : undefined}
-                  enterKeyHint="go"
-                  autoComplete="off"
-                  autoCapitalize="off"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  placeholder="ohne Längenzeichen"
-                  maxLength={100}
-                  className={cn("h-11 text-base", result && "bg-muted caret-transparent", result && (result.correct ? "border-success" : "border-destructive"))}
-                />
-              </div>
-            )}
-
-            {result && <Feedback result={result} task={task} />}
-
-            {result ? (
-              <Button ref={nextButton} type="submit" className="h-11 w-full" onMouseDown={keepFocus}>
-                Weiter
-              </Button>
-            ) : (
-              <Button type="submit" className="h-11 w-full" disabled={submitting} onMouseDown={keepFocus}>
-                Prüfen
-              </Button>
-            )}
-            {hint && (
-              <p className="text-sm text-destructive" role="status">
-                Tippe mindestens eine Bestimmung an.
-              </p>
-            )}
-            {submitError && (
-              <ErrorMessage error={submitError}>
-                <Button type="button" variant="outline" className="h-11 md:h-9" onClick={skip}>
-                  Aufgabe überspringen
-                </Button>
-              </ErrorMessage>
-            )}
-          </form>
-        </CardContent>
-      </Card>
+      <div className="flex items-center justify-between text-sm text-muted-foreground">
+        <span>{topicLabel(topic)}</span>
+        <span>
+          {index + 1} / {tasks.length} · ✓ {stats.correct} · ✗ {stats.wrong}
+        </span>
+      </div>
+      <GrammarTaskView key={`${index}-${task.id}`} task={task} onGraded={graded} onNext={next} onSkip={next} />
     </div>
+  );
+}
+
+/** Formaufgabe oder Satzaufgabe (ALE-103) – für Trainer und Heute-Mix (ALE-104). */
+export function GrammarTaskView({ task, ...props }: TaskViewProps<Task | SentenceTask>) {
+  if (task.type !== "sentence") return <FormTaskView task={task} {...props} />;
+  return (
+    <Card>
+      <CardContent className="py-4 sm:py-6">
+        <SentenceTaskView task={task} {...props} />
+      </CardContent>
+    </Card>
   );
 }
 
@@ -477,82 +256,3 @@ function emptyMessage(topic: TrainerTopic, reason: EmptyReason): string {
     : `Für „${TOPIC_LABELS[topic as Topic]}“ gibt es in deinen freigegebenen Latein-Lektionen noch keine Wörter zum Üben. Sobald eine passende Lektion freigeschaltet ist, geht es los.`;
 }
 
-function Feedback({ result, task }: { result: GradeOutcome; task: Task }) {
-  const solution = task.type === "identify" ? result.solution : `Richtig: ${result.solution}`;
-  return (
-    <div className="space-y-2" role="status" data-testid="grammar-feedback">
-      <p className={cn("text-lg font-semibold", result.correct ? "text-success" : "text-destructive")}>{result.correct ? "Richtig!" : "Leider falsch."}</p>
-      {(!result.correct || task.type === "identify") && <p>{solution}</p>}
-      {result.diagnosis && <p className="text-sm">{result.diagnosis}</p>}
-      {result.correct ? (
-        <details className="text-sm">
-          <summary className="inline-flex min-h-11 cursor-pointer items-center text-muted-foreground">Formentabelle</summary>
-          <FormTable rows={result.table} />
-        </details>
-      ) : (
-        <FormTable rows={result.table} />
-      )}
-    </div>
-  );
-}
-
-/** Formentabelle des Wortes: Zeilen Person bzw. Kasus, Spalten Sg./Pl. (Pluralwörter nur Pl.; nur freigeschaltete Zeilen, ALE-100). */
-export function FormTable({ rows }: { rows: TableRow[] }) {
-  return <FeatureGrid rows={rows} cell={(r) => r.form} testId="form-table" />;
-}
-
-/** Markierung „neu“ als Text, nicht nur als Farbe – lesbar in beiden Designs und ohne Farbsehen (ALE-102). */
-export function NewBadge() {
-  return <span className="ml-1 rounded bg-primary px-1 text-xs font-medium text-primary-foreground">neu</span>;
-}
-
-/**
- * Raster der Formen- und Mustertabellen (ALE-102): Zeilen Person bzw. Kasus, Spalten Sg./Pl., Sg. nur wenn vorhanden.
- * `marked` hebt eine Zeile mit „neu“ hervor. Drei Spalten ohne feste Breiten, damit es auf dem Handy ohne Querscrollen passt.
- */
-export function FeatureGrid<R extends { key: FeatureKey }>({
-  rows,
-  cell,
-  marked,
-  testId,
-}: {
-  rows: readonly R[];
-  cell: (row: R) => React.ReactNode;
-  marked?: (row: R) => boolean;
-  testId?: string;
-}) {
-  if (!rows.length) return null;
-  const byKey = new Map(rows.map((r) => [r.key, r]));
-  const grid = rowsFor(rows[0].key).filter(([sg, pl]) => byKey.has(sg) || byKey.has(pl));
-  const hasSg = grid.some(([sg]) => byKey.has(sg));
-  const show = (key: FeatureKey) => {
-    const row = byKey.get(key);
-    return row && cell(row);
-  };
-  return (
-    <table className="w-full text-sm" data-testid={testId}>
-      <thead>
-        <tr className="text-left text-muted-foreground">
-          <th className="py-1 font-normal" />
-          {hasSg && <th className="py-1 font-normal">Sg.</th>}
-          <th className="py-1 font-normal">Pl.</th>
-        </tr>
-      </thead>
-      <tbody>
-        {grid.map(([sg, pl]) => {
-          const isNew = !!marked && [byKey.get(sg), byKey.get(pl)].some((r) => r && marked(r));
-          return (
-            <tr key={sg} className={cn("border-t", isNew && "bg-muted")} data-new={isNew || undefined}>
-              <th className="py-1 pr-2 text-left font-normal text-muted-foreground">
-                {rowLabel(sg)}
-                {isNew && <NewBadge />}
-              </th>
-              {hasSg && <td className="py-1 pr-2">{show(sg)}</td>}
-              <td className="py-1">{show(pl)}</td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
-  );
-}

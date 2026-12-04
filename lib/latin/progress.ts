@@ -11,9 +11,9 @@ import type { Prisma } from "@/prisma/generated/prisma/client/client";
 export const GRAMMAR_MODES = ["erkennen", "bilden"] as const;
 export type GrammarMode = (typeof GRAMMAR_MODES)[number];
 
-/** Bestimmen übt das Erkennen, Bilden und Formenkette das Bilden. */
+/** Bestimmen, Einordnen und Form → Lernform (ALE-104) üben das Erkennen, Bilden und Formenkette das Bilden. */
 export function modeOf(taskType: TaskType): GrammarMode {
-  return taskType === "identify" ? "erkennen" : "bilden";
+  return taskType === "build" || taskType === "chain" ? "bilden" : "erkennen";
 }
 
 export interface GrammarProgressState {

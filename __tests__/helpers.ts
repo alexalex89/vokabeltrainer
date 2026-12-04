@@ -1,3 +1,4 @@
+import type { Task } from "@/lib/latin/tasks";
 import { NextRequest } from "next/server";
 
 export function makeReq(url: string, opts?: RequestInit) {
@@ -41,4 +42,11 @@ export function vocabRow(over: Record<string, unknown> = {}) {
     lesson: { name: "Lektion 1" },
     ...over,
   };
+}
+
+/** Wörter einer Formentrainer-Aufgabe (ALE-104: Einordnen und Form → Lernform haben mehrere und kein `vocabId`). */
+export function taskVocabIds(t: Task): string[] {
+  if (t.type === "sort") return t.items.map((i) => i.vocabId);
+  if (t.type === "lemma") return t.lemmas.map((l) => l.vocabId);
+  return [t.vocabId];
 }

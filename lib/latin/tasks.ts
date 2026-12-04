@@ -1,4 +1,5 @@
 import {
+  ALL_FEATURES,
   NOUN_KEYS,
   NOUN_PARADIGMS,
   VERB_KEYS,
@@ -18,11 +19,21 @@ import {
   type TableRow,
   type VerbKey,
 } from "@/lib/latin/forms";
-import { IRREGULAR_VERB_PARADIGMS, REGULAR_VERB_PARADIGMS, featuresFor, featuresForParadigm, type Unlocked } from "@/lib/latin/skills";
+import {
+  IRREGULAR_VERB_PARADIGMS,
+  LEITNER_SKILL_KEYS,
+  REGULAR_VERB_PARADIGMS,
+  featuresFor,
+  featuresForParadigm,
+  unlockedSkillsFor,
+  type LeitnerSkillKey,
+  type Unlocked,
+} from "@/lib/latin/skills";
 
 /**
- * Übungen des Formentrainers (ALE-99): Bestimmen per Chips, Bilden per Eingabe, Formenkette. Aufgaben werden
- * erzeugt und ohne Lösungen ausgeliefert; die Bewertung erzeugt die Formen jedes Mal neu (zustandslos).
+ * Übungen des Formentrainers (ALE-99): Bestimmen per Chips, Bilden per Eingabe, Formenkette; ALE-104: Einordnen in
+ * eine Tabelle (mit Fallen) und Form → Lernform. Aufgaben werden erzeugt und ohne Lösungen ausgeliefert; die Bewertung
+ * erzeugt die Formen jedes Mal neu (zustandslos).
  */
 
 export const TOPICS = ["dativ", "esse-posse", "verben", "nom-akk", "gemischt"] as const;
@@ -43,8 +54,12 @@ export const TOPIC_LABELS: Record<Topic, string> = {
 export const TOPIC_SKILLS = ["verb.praesens", "verb.esse-posse", "subst.nom-akk", "subst.dat"] as const;
 export type TopicSkill = (typeof TOPIC_SKILLS)[number];
 
-export const TASK_TYPES = ["identify", "build", "chain"] as const;
+export const TASK_TYPES = ["identify", "build", "chain", "sort", "lemma"] as const;
 export type TaskType = (typeof TASK_TYPES)[number];
+
+/** Aufgaben zu einem Wort und einem Merkmal, bewertet über /api/grammar/answer (sort/lemma haben eigene Routen). */
+export const FORM_TASK_TYPES = ["identify", "build", "chain"] as const satisfies readonly TaskType[];
+export type FormTaskType = (typeof FORM_TASK_TYPES)[number];
 
 export function isTopic(v: unknown): v is Topic {
   return typeof v === "string" && (TOPICS as readonly string[]).includes(v);
@@ -56,6 +71,10 @@ export function isTopicSkill(v: unknown): v is TopicSkill {
 
 export function isTaskType(v: unknown): v is TaskType {
   return typeof v === "string" && (TASK_TYPES as readonly string[]).includes(v);
+}
+
+export function isFormTaskType(v: unknown): v is FormTaskType {
+  return typeof v === "string" && (FORM_TASK_TYPES as readonly string[]).includes(v);
 }
 
 type SingleTopic = Exclude<Topic, "gemischt">;
@@ -159,7 +178,51 @@ export interface ChainTask extends TaskBase {
   steps: ChainStep[];
 }
 
-export type Task = IdentifyTask | BuildTask | ChainTask;
+/** Kachel beim Einordnen: eine Form oder eine Falle (Wort der Wortart „sonstige“), ohne Kennzeichnung. */
+export interface SortItem {
+  vocabId: string;
+  form: string;
+}
+
+/**
+ * Einordnen (ALE-104): Kacheln in die Tabelle Person × Numerus bzw. Kasus × Numerus legen oder als „keine Form“
+ * markieren. `cells`: die freigeschalteten Merkmale der Wortart. Die Zahl der Fallen steht nirgends.
+ */
+export interface SortTask {
+  id: string;
+  type: "sort";
+  skillKey: TopicSkill;
+  cells: readonly FeatureKey[];
+  items: SortItem[];
+}
+
+export interface LemmaChoice {
+  vocabId: string;
+  text: string;
+}
+
+/**
+ * Form → Lernform (ALE-104): zur Form die Lernform und die Bedeutung wählen. Lernformen und Bedeutungen sind getrennt
+ * gemischt; die Aufgabe nennt das Zielwort nicht.
+ */
+export interface LemmaTask {
+  id: string;
+  type: "lemma";
+  skillKey: TopicSkill;
+  form: string;
+  lemmas: LemmaChoice[];
+  meanings: LemmaChoice[];
+}
+
+/** Aufgaben zu einem Wort (Bestimmen, Bilden, Formenkette). */
+export type WordTask = IdentifyTask | BuildTask | ChainTask;
+export type Task = WordTask | SortTask | LemmaTask;
+
+/** Fallen-Kandidat beim Einordnen: sichtbares Latein-Wort der Wortart „sonstige“. */
+export interface TrapWord {
+  vocabId: string;
+  term: string;
+}
 
 export interface TaskEntry {
   lexeme: Lexeme;
@@ -168,6 +231,15 @@ export interface TaskEntry {
 
 export type Rng = () => number;
 export const pick = <T>(items: readonly T[], rng: Rng): T => items[Math.floor(rng() * items.length) % items.length];
+
+export const shuffle = <T>(items: readonly T[], rng: Rng): T[] => {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1)) % (i + 1);
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+};
 
 /** Merkmale des Wortes, die der Lernende kennt (ALE-100). */
 export function knownKeys(lex: Lexeme, unlocked: Unlocked): FeatureKey[] {
@@ -233,17 +305,115 @@ export function chipsFor(lex: Lexeme, unlocked: Unlocked): readonly FeatureKey[]
   return (isVerbParadigm(lex.paradigm) ? VERB_KEYS : NOUN_KEYS).filter((k) => free.has(k));
 }
 
-function makeTask(topic: SingleTopic, entry: TaskEntry, id: string, unlocked: Unlocked, rng: Rng): Task | null {
+/** Eine Falle: einzelnes Wort aus Buchstaben (kein „et … et“, keine Wendung). */
+export function isTrapTerm(term: string): boolean {
+  return /^\p{L}+$/u.test(term.trim());
+}
+
+const SORT_FORMS = 4;
+export const MIN_SORT_FORMS = 3;
+export const MAX_SORT_ITEMS = 8;
+
+/**
+ * Einordnen: bis zu vier Formen verschiedener Schreibweise (möglichst aus verschiedenen Wörtern) aus den Wörtern des
+ * Themas, nom-akk ohne Dativ, dativ mit mindestens einer Dativform; dazu ein bis zwei Fallen, wenn es welche gibt.
+ * Fallen sind keine Form eines Wortes der Aufgabe (auch keine gesperrte). Formen und Fallen erscheinen ohne
+ * Längenzeichen, damit die Schreibweise nichts verrät.
+ */
+function sortFor(topic: SingleTopic, entries: readonly TaskEntry[], unlocked: Unlocked, traps: readonly TrapWord[], rng: Rng): Omit<SortTask, "id" | "type"> | null {
+  const words = entriesFor(topic, entries, unlocked);
+  const pairs = shuffle(
+    words.flatMap((e) =>
+      knownKeys(e.lexeme, unlocked)
+        .filter((k) => topic !== "nom-akk" || !k.startsWith("dat."))
+        .map((key) => ({ entry: e, key, form: formOf(e.lexeme, key)! })),
+    ),
+    rng,
+  );
+  const dat = pairs.filter((p) => p.key.startsWith("dat."));
+  if (topic === "dativ" && !dat.length) return null;
+  const chosen: typeof pairs = topic === "dativ" ? [dat[0]] : [];
+  const take = (p: (typeof pairs)[number]) => chosen.length < SORT_FORMS && !chosen.some((c) => c.form === p.form) && chosen.push(p);
+  // erst je Wort eine Form, dann auffüllen
+  for (const p of pairs) if (!chosen.some((c) => c.entry === p.entry)) take(p);
+  for (const p of pairs) take(p);
+  if (chosen.length < MIN_SORT_FORMS) return null;
+
+  const lexemes = [...new Set(chosen.map((c) => c.entry.lexeme))];
+  // keine Form irgendeines übbaren Wortes (sonst stünde unter „keine Form“ z. B. ein Substantiv neben Verbformen)
+  const all = entries.map((e) => e.lexeme);
+  const candidates = traps.filter((t) => isTrapTerm(t.term) && analyze(t.term, all, ALL_FEATURES).length === 0);
+  const trapItems: SortItem[] = [];
+  const count = Math.min(candidates.length, rng() < 0.5 ? 1 : 2);
+  for (const t of shuffle(candidates, rng)) {
+    if (trapItems.length >= count) break;
+    const form = plain(t.term);
+    if (!chosen.some((c) => c.form === form) && !trapItems.some((x) => x.form === form)) trapItems.push({ vocabId: t.vocabId, form });
+  }
+  const free = new Set(lexemes.flatMap((l) => [...chipsFor(l, unlocked)]));
+  const kindKeys: readonly FeatureKey[] = isVerbParadigm(lexemes[0].paradigm) ? VERB_KEYS : NOUN_KEYS;
+  return {
+    skillKey: TOPIC_SKILL[topic],
+    cells: kindKeys.filter((k) => free.has(k)),
+    items: shuffle([...chosen.map((c) => ({ vocabId: c.entry.word.vocabId, form: c.form })), ...trapItems], rng),
+  };
+}
+
+const MAX_LEMMA_DISTRACTORS = 3;
+const meaningText = (e: TaskEntry) => e.word.meanings.join(", ");
+const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * Form → Lernform: eine Form des Wortes, dazu bis zu drei Ablenker aus den Wörtern des Themas (gleiches Paradigma
+ * zuerst). Ablenker bilden die Form nicht (auch nicht gesperrt) und unterscheiden sich in Lernform und Bedeutung.
+ */
+function lemmaFor(topic: SingleTopic, entry: TaskEntry, entries: readonly TaskEntry[], unlocked: Unlocked, rng: Rng): Omit<LemmaTask, "id" | "type"> | null {
+  const { lexeme: lex } = entry;
+  const keys = topicKeys(topic, lex, unlocked);
+  if (!keys.length || !meaningText(entry).trim()) return null;
+  const form = formOf(lex, pick(keys, rng))!;
+  const pool = shuffle(
+    entriesFor(topic, entries, unlocked).filter((e) => e !== entry && meaningText(e).trim() && analyze(form, [e.lexeme], ALL_FEATURES).length === 0),
+    rng,
+  );
+  const ordered = [...pool.filter((e) => e.lexeme.paradigm === lex.paradigm), ...pool.filter((e) => e.lexeme.paradigm !== lex.paradigm)];
+  const chosen: TaskEntry[] = [entry];
+  for (const e of ordered) {
+    if (chosen.length > MAX_LEMMA_DISTRACTORS) break;
+    if (chosen.some((c) => c.lexeme.lemma === e.lexeme.lemma || sameText(meaningText(c), meaningText(e)))) continue;
+    chosen.push(e);
+  }
+  if (chosen.length < 2) return null;
+  return {
+    skillKey: TOPIC_SKILL[topic],
+    form,
+    lemmas: shuffle(chosen.map((e) => ({ vocabId: e.word.vocabId, text: e.word.term })), rng),
+    meanings: shuffle(chosen.map((e) => ({ vocabId: e.word.vocabId, text: meaningText(e) })), rng),
+  };
+}
+
+interface RoundContext {
+  entries: readonly TaskEntry[];
+  traps: readonly TrapWord[];
+}
+
+function makeTask(topic: SingleTopic, entry: TaskEntry, id: string, unlocked: Unlocked, rng: Rng, ctx: RoundContext): Task | null {
   const { lexeme: lex, word } = entry;
   const base = { id, vocabId: lex.vocabId, skillKey: TOPIC_SKILL[topic], word };
   const roll = rng();
   const chips = chipsFor(lex, unlocked);
 
-  if (roll < 0.2) {
+  if (roll < 0.15) {
     const chain = chainFor(topic, lex, unlocked, rng);
     if (chain) return { ...base, type: "chain", start: formOf(lex, chain.startKey)!, ...chain };
+  } else if (roll < 0.25) {
+    const sort = sortFor(topic, ctx.entries, unlocked, ctx.traps, rng);
+    if (sort) return { id, type: "sort", ...sort };
+  } else if (roll < 0.35) {
+    const lemma = lemmaFor(topic, entry, ctx.entries, unlocked, rng);
+    if (lemma) return { id, type: "lemma", ...lemma };
   }
-  if (roll < 0.6) {
+  if (roll < 0.65) {
     // Dativ: auch Fallen (z. B. -ae als Nom. Pl.) zum Bestimmen anbieten, soweit freigeschaltet
     const keys = topic === "dativ" && rng() < 0.4 ? knownKeys(lex, unlocked) : topicKeys(topic, lex, unlocked);
     if (!keys.length) return null;
@@ -260,15 +430,22 @@ export const ROUND_SIZE = 10;
 
 /**
  * Eine Runde Aufgaben; bei "gemischt" kommt jede Aufgabe aus einem zufälligen verfügbaren Thema mit passenden Wörtern.
- * Nur freigeschaltete Themen, Wortarten und Merkmale (ALE-100).
+ * Nur freigeschaltete Themen, Wortarten und Merkmale (ALE-100). `traps`: Fallen-Kandidaten fürs Einordnen (ALE-104).
  */
-export function buildTasks(topic: Topic, entries: readonly TaskEntry[], unlocked: Unlocked, rng: Rng = Math.random, count = ROUND_SIZE): Task[] {
+export function buildTasks(
+  topic: Topic,
+  entries: readonly TaskEntry[],
+  unlocked: Unlocked,
+  rng: Rng = Math.random,
+  count = ROUND_SIZE,
+  traps: readonly TrapWord[] = [],
+): Task[] {
   const topics = (topic === "gemischt" ? SINGLE_TOPICS : [topic]).filter((t) => isTopicAvailable(t, unlocked) && entriesFor(t, entries, unlocked).length > 0);
   if (!topics.length) return [];
   const tasks: Task[] = [];
   for (let i = 0; tasks.length < count && i < count * 5; i++) {
     const t = pick(topics, rng);
-    const task = makeTask(t, pick(entriesFor(t, entries, unlocked), rng), String(tasks.length + 1), unlocked, rng);
+    const task = makeTask(t, pick(entriesFor(t, entries, unlocked), rng), String(tasks.length + 1), unlocked, rng, { entries, traps });
     if (task) tasks.push(task);
   }
   return tasks;
@@ -296,7 +473,12 @@ export function gradeIdentify(lex: Lexeme, key: FeatureKey, chosen: readonly str
   const expected = analyze(form, [lex], known).map((a) => a.key);
   const given = new Set(chosen);
   const correct = given.size === expected.length && expected.every((k) => given.has(k));
-  return { correct, expected, solution: `„${form}“ ist ${or(expected)}`, diagnosis: null, table: formTable(lex, known) };
+  // ALE-104: angetippte falsche Bestimmung, die eine andere (freigeschaltete) Form desselben Wortes ist
+  const notes = correct
+    ? []
+    : chosen.filter((k): k is FeatureKey => isFeatureKey(k) && !expected.includes(k) && known.has(k) && formOf(lex, k) !== null);
+  const diagnosis = notes.length ? notes.map((k) => `„${formOf(lex, k)}“ ist ${describe(k)} – gefragt war ${or(expected)} (${form}).`).join(" ") : null;
+  return { correct, expected, solution: `„${form}“ ist ${or(expected)}`, diagnosis, table: formTable(lex, known) };
 }
 
 /** Bilden (auch ein Schritt der Formenkette): Vergleich ohne Längenzeichen, Groß-/Kleinschreibung egal. */
@@ -314,4 +496,136 @@ export function gradeBuild(lex: Lexeme, key: FeatureKey, input: string, known: R
 
 export function isFeatureKey(v: unknown): v is VerbKey | NounKey {
   return isVerbKey(v) || isNounKey(v);
+}
+
+/** Eine Kachel zur Bewertung: das Wort (null = Falle), die Form und die gewählte Zelle (null = „keine Form“). */
+export interface SortTile {
+  vocabId: string;
+  lex: Lexeme | null;
+  form: string;
+  cell: FeatureKey | null;
+  /** Freigeschaltete Merkmale des Wortes (leer bei Fallen). */
+  known: ReadonlySet<FeatureKey>;
+}
+
+export interface SortItemResult {
+  vocabId: string;
+  form: string;
+  correct: boolean;
+  /** Richtige Zellen; leer = keine Form (Falle). */
+  expected: FeatureKey[];
+}
+
+export interface SortOutcome {
+  correct: boolean;
+  items: SortItemResult[];
+}
+
+/** Einordnen: eine Form gehört in eine ihrer (freigeschalteten) Zellen, eine Falle zu „keine Form“. */
+export function gradeSort(tiles: readonly SortTile[]): SortOutcome {
+  const items = tiles.map((t) => {
+    const expected = t.lex ? analyze(t.form, [t.lex], t.known).map((a) => a.key) : [];
+    const correct = t.lex ? t.cell !== null && expected.includes(t.cell) : t.cell === null;
+    return { vocabId: t.vocabId, form: plain(t.form), correct, expected };
+  });
+  return { correct: items.every((i) => i.correct), items };
+}
+
+/**
+ * Lernstand beim Einordnen: Fertigkeiten der Formen (über alle richtigen Zellen). Falsch ist eine Fertigkeit, wenn eine
+ * ihrer Kacheln falsch liegt; Fallen zählen nur im Gesamtergebnis.
+ */
+export function sortSkills(tiles: readonly SortTile[], outcome: SortOutcome, unlocked: Unlocked): { right: LeitnerSkillKey[]; wrong: LeitnerSkillKey[] } {
+  const right = new Set<LeitnerSkillKey>();
+  const wrong = new Set<LeitnerSkillKey>();
+  tiles.forEach((t, i) => {
+    if (!t.lex) return;
+    const r = outcome.items[i];
+    for (const skill of unlockedSkillsFor(t.lex, r.expected, unlocked)) (r.correct ? right : wrong).add(skill);
+  });
+  // Katalog-Reihenfolge, wie skillsFor
+  return { right: LEITNER_SKILL_KEYS.filter((k) => right.has(k) && !wrong.has(k)), wrong: LEITNER_SKILL_KEYS.filter((k) => wrong.has(k)) };
+}
+
+export interface LemmaCandidate {
+  lex: Lexeme;
+  term: string;
+  meanings: string[];
+  known: ReadonlySet<FeatureKey>;
+}
+
+export interface LemmaOutcome {
+  correct: boolean;
+  /** Wörter, zu denen die Form gehört. */
+  expected: string[];
+  /** z. B. „fugit“ gehört zu fugere, fugiō – „fliehen“. */
+  solution: string;
+  table: TableRow[];
+}
+
+/** Kandidaten, die die Form (freigeschaltet) bilden. */
+export function lemmaMatches(form: string, candidates: readonly LemmaCandidate[]): LemmaCandidate[] {
+  return candidates.filter((c) => analyze(form, [c.lex], c.known).length > 0);
+}
+
+/** Form → Lernform: richtig, wenn das gewählte Wort die Form bildet und seine Bedeutung gewählt ist. */
+export function gradeLemma(form: string, candidates: readonly LemmaCandidate[], lemma: string, meaning: string): LemmaOutcome {
+  const matching = lemmaMatches(form, candidates);
+  const correct = lemma === meaning && matching.some((c) => c.lex.vocabId === lemma);
+  const target = matching.find((c) => c.lex.vocabId === lemma) ?? matching[0];
+  return {
+    correct,
+    expected: matching.map((c) => c.lex.vocabId),
+    solution: target ? `„${plain(form)}“ gehört zu ${target.term} – „${target.meanings.join(", ")}“.` : "",
+    table: target ? formTable(target.lex, target.known) : [],
+  };
+}
+
+/** Fertigkeiten beim Form → Lernform: die der Wörter, zu denen die Form gehört, über ihre Bestimmungen. */
+export function lemmaSkills(form: string, candidates: readonly LemmaCandidate[], unlocked: Unlocked): LeitnerSkillKey[] {
+  const skills = new Set<LeitnerSkillKey>();
+  for (const c of lemmaMatches(form, candidates)) {
+    for (const s of unlockedSkillsFor(c.lex, analyze(form, [c.lex], c.known).map((a) => a.key), unlocked)) skills.add(s);
+  }
+  return LEITNER_SKILL_KEYS.filter((k) => skills.has(k));
+}
+
+export type TaskCheck = { ok: true } | { ok: false; status: 400 | 409; error: string };
+
+/** Kachel zur Prüfung: Wort (null = keine Form), Wortart und Eintrag aus der DB, Form und Zelle vom Client. */
+export interface SortCheckTile {
+  lex: Lexeme | null;
+  term: string;
+  form: string;
+  cell: FeatureKey | null;
+}
+
+/**
+ * Prüft eine vom Client zurückgeschickte Einordnen-Aufgabe gegen Wörter und Freischaltung. 400: passt nicht zusammen
+ * (keine Form des Wortes, Falle ist eine Form, gemischte Wortarten); 409: Freischaltung geändert.
+ */
+export function checkSort(skill: TopicSkill, tiles: readonly SortCheckTile[], unlocked: Unlocked): TaskCheck {
+  const words = tiles.filter((t) => t.lex !== null).map((t) => ({ ...t, lex: t.lex! }));
+  if (words.length < MIN_SORT_FORMS) return { ok: false, status: 400, error: `needs at least ${MIN_SORT_FORMS} forms` };
+  if (words.some((t) => !skillFits(skill, t.lex))) return { ok: false, status: 400, error: "skillKey does not fit the word" };
+  const sameKind = isVerbParadigm(words[0].lex.paradigm) ? isVerbKey : isNounKey;
+  if (tiles.some((t) => t.cell !== null && !sameKind(t.cell))) return { ok: false, status: 400, error: "cell does not fit the words" };
+  if (words.some((t) => analyze(t.form, [t.lex], ALL_FEATURES).length === 0)) return { ok: false, status: 400, error: "form does not fit the word" };
+  for (const t of tiles) {
+    if (t.lex) continue;
+    if (!isTrapTerm(t.term) || plain(t.form) !== plain(t.term)) return { ok: false, status: 400, error: "trap does not fit the word" };
+    if (words.some((w) => analyze(t.form, [w.lex], ALL_FEATURES).length)) return { ok: false, status: 400, error: "trap is a form" };
+  }
+  if (!isTopicAvailable(topicOfSkill(skill), unlocked)) return { ok: false, status: 409, error: "topic locked" };
+  if (words.some((t) => analyze(t.form, [t.lex], featuresFor(t.lex, unlocked)).length === 0)) return { ok: false, status: 409, error: "form locked" };
+  return { ok: true };
+}
+
+/** Prüft eine Form → Lernform-Aufgabe: alle Kandidaten passen zum Thema, die Form gehört (freigeschaltet) zu einem davon. */
+export function checkLemma(skill: TopicSkill, form: string, lexemes: readonly Lexeme[], unlocked: Unlocked): TaskCheck {
+  if (lexemes.some((l) => !skillFits(skill, l))) return { ok: false, status: 400, error: "skillKey does not fit the word" };
+  if (!lexemes.some((l) => analyze(form, [l], ALL_FEATURES).length)) return { ok: false, status: 400, error: "form does not fit the words" };
+  if (!isTopicAvailable(topicOfSkill(skill), unlocked)) return { ok: false, status: 409, error: "topic locked" };
+  if (!lexemes.some((l) => analyze(form, [l], featuresFor(l, unlocked)).length)) return { ok: false, status: 409, error: "form locked" };
+  return { ok: true };
 }

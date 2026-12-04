@@ -1,6 +1,6 @@
 import { ALL_FEATURES, analyze, describe, formOf, isNounKey, isVerbParadigm, type FeatureKey, type Lexeme } from "@/lib/latin/forms";
 import { ALL_UNLOCKED, featuresFor, leitnerSkillUnlocked, type SentenceSkillKey, type Unlocked } from "@/lib/latin/skills";
-import { ROUND_SIZE, knownKeys, pick, type Rng, type TaskEntry, type TaskWord } from "@/lib/latin/tasks";
+import { ROUND_SIZE, knownKeys, pick, shuffle, type Rng, type TaskEntry, type TaskWord } from "@/lib/latin/tasks";
 
 /**
  * Satzlehre mit Mustersätzen (ALE-103): kurze Sätze aus Subjekt, Prädikat und höchstens je einem Akkusativ- und
@@ -139,15 +139,6 @@ export interface SentenceTask {
   /** Satzglieder: die Rollen, die zur Wahl stehen (nur freie). */
   roles: Role[];
 }
-
-const shuffle = <T>(items: readonly T[], rng: Rng): T[] => {
-  const out = [...items];
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1)) % (i + 1);
-    [out[i], out[j]] = [out[j], out[i]];
-  }
-  return out;
-};
 
 const ATTEMPTS = 30;
 

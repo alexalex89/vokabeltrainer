@@ -15,6 +15,10 @@ import { completionPraise, pickPraise } from "@/lib/design";
 import { playSuccessSound, unlockSound } from "@/lib/sound";
 import { keyboardInset, onKeyboardGrow, revealAboveKeyboard } from "@/lib/keyboard";
 import type { PracticeCard } from "@/lib/practice";
+import type { Task } from "@/lib/latin/tasks";
+import type { SentenceTask } from "@/lib/latin/sentences";
+import { mixToday, type TodayItem } from "@/lib/today";
+import { GrammarTaskView } from "@/components/grammar/grammar-trainer";
 import type { FieldResult } from "@/lib/grading";
 import { FIELD_LABELS, GENERA, LANGUAGE_LABELS, WORD_TYPE_LABELS, type FieldName, type Language, type Mode, type WordType } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -27,12 +31,23 @@ interface AnswerResult {
 }
 
 const MODE_TITLES: Record<Mode, string> = { leitner: "Abfragen (Karteikasten)", test: "Testmodus", errors: "Fehlerliste" };
+export const TODAY_TITLE = "Heute";
+export const GRAMMAR_LOAD_FAILED = "Die Grammatik konnte gerade nicht geladen werden – heute nur Vokabeln.";
+
+type GrammarItem = Task | SentenceTask;
+type Item = TodayItem<PracticeCard, GrammarItem>;
 
 /** Knöpfe nehmen beim Antippen keinen Fokus: das Textfeld behält ihn, die Bildschirmtastatur bleibt offen. */
 const keepFocus = (e: React.MouseEvent) => e.preventDefault();
 
-export function PracticeSession({ language, mode, lessonId }: { language: Language; mode: Mode; lessonId?: string }) {
-  const [cards, setCards] = useState<PracticeCard[] | null>(null);
+/**
+ * Abfragen, Testmodus und Fehlerliste. `withGrammar` (Heute-Mix, ALE-104, nur Latein): zusätzlich die Runde „Fällige
+ * Grammatik“ laden und zwischen die fälligen Karten mischen; ohne freigeschaltete oder fällige Grammatik bleibt es ein
+ * reiner Vokabelmix. Ein Fehler beim Laden der Grammatik blockiert die Vokabeln nicht.
+ */
+export function PracticeSession({ language, mode, lessonId, withGrammar = false }: { language: Language; mode: Mode; lessonId?: string; withGrammar?: boolean }) {
+  const [items, setItems] = useState<Item[] | null>(null);
+  const [grammarError, setGrammarError] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [submitError, setSubmitError] = useState<Error | null>(null);
   const [genusHint, setGenusHint] = useState(false);
@@ -56,14 +71,21 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
 
   useEffect(() => {
     const qs = new URLSearchParams({ language, mode, ...(lessonId ? { lessonId } : {}) });
-    api<{ cards: PracticeCard[] }>(`/api/practice?${qs}`)
-      .then((r) => {
-        setCards(r.cards);
+    const grammar: Promise<GrammarItem[] | null> = withGrammar
+      ? api<{ tasks: GrammarItem[] }>("/api/grammar/due").then(
+          (r) => r.tasks,
+          () => null,
+        )
+      : Promise.resolve([]);
+    Promise.all([api<{ cards: PracticeCard[] }>(`/api/practice?${qs}`), grammar])
+      .then(([r, tasks]) => {
+        setItems(mixToday(r.cards, tasks ?? []));
+        setGrammarError(tasks === null);
         setIndex(0);
         setStats({ correct: 0, wrong: 0 });
       })
       .catch((e: Error) => setError(e));
-  }, [language, mode, lessonId, reload]);
+  }, [language, mode, lessonId, withGrammar, reload]);
 
   // Nach dem Prüfen bleibt der Fokus im Textfeld (Tastatur bleibt offen, Enter = Weiter). Bei einer neuen Karte
   // wandert er ins erste Feld. Nur Karten ganz ohne Textfeld geben Weiter den Fokus.
@@ -92,27 +114,38 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
       vv?.removeEventListener("resize", fitSpacer);
       stopReveal();
     };
-  }, [result, index, cards]);
+  }, [result, index, items]);
 
   if (error) return <ErrorMessage error={error} />;
-  if (!cards) return <p className="text-muted-foreground">Lade …</p>;
+  if (!items) return <p className="text-muted-foreground">Lade …</p>;
 
-  const card = cards[index];
-  if (!card) {
+  const title = withGrammar ? TODAY_TITLE : MODE_TITLES[mode];
+  const graded = (correct: boolean) => setStats((s) => (correct ? { ...s, correct: s.correct + 1 } : { ...s, wrong: s.wrong + 1 }));
+  // Kettenschritte zählen einzeln, deshalb im Heute-Mix die Zahl der Antworten statt der Aufgaben
+  const total = withGrammar ? stats.correct + stats.wrong : items.length;
+  const grammarNotice = grammarError && (
+    <p className="text-sm text-muted-foreground" role="status" data-testid="grammar-load-failed">
+      {GRAMMAR_LOAD_FAILED}
+    </p>
+  );
+
+  const item = items[index];
+  if (!item) {
     return (
       <Card>
         <CardContent className="space-y-4 py-6">
-          {cards.length === 0 ? (
+          {grammarNotice}
+          {items.length === 0 ? (
             <p>{mode === "errors" ? "Die Fehlerliste ist leer – super!" : "Gerade ist nichts fällig. Komm später wieder!"}</p>
           ) : bunt ? (
-            <Completion correct={stats.correct} total={cards.length} animate={animate} />
+            <Completion correct={stats.correct} total={total} animate={animate} />
           ) : (
             <p className="text-lg">
-              Fertig! {stats.correct} von {cards.length} richtig.
+              Fertig! {stats.correct} von {total} richtig.
             </p>
           )}
           <div className="flex gap-2 bunt:justify-center">
-            {cards.length > 0 && <Button onClick={() => { setCards(null); setReload((r) => r + 1); }}>Nochmal</Button>}
+            {items.length > 0 && <Button onClick={() => { setItems(null); setReload((r) => r + 1); }}>Nochmal</Button>}
             <Button asChild variant="outline">
               <Link href="/">Zur Übersicht</Link>
             </Button>
@@ -122,6 +155,39 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
     );
   }
 
+  const header = (
+    <>
+      <div className="flex items-center justify-between text-sm text-muted-foreground">
+        <span className="flex items-center gap-2">
+          {/* Bunt: Punkt in der Sprachfarbe, damit man sieht, was man übt */}
+          <span aria-hidden className="hidden size-2.5 rounded-full bg-(--lang) bunt:inline-block" />
+          {title}
+        </span>
+        <span>
+          {index + 1} / {items.length} · ✓ {stats.correct} · ✗ {stats.wrong}
+        </span>
+      </div>
+      <div aria-hidden className="hidden h-2 overflow-hidden rounded-full bg-border bunt:block">
+        <div className="h-full rounded-full bg-(--lang) transition-[width]" style={{ width: `${((index + (result ? 1 : 0)) / items.length) * 100}%` }} />
+      </div>
+    </>
+  );
+
+  // Heute-Mix: Grammatikaufgabe zwischen den Karten
+  if (item.kind === "grammar") {
+    const task = item.task;
+    return (
+      <div data-language={language}>
+        <div className="space-y-4">
+          {header}
+          {grammarNotice}
+          <GrammarTaskView key={`${index}-${task.id}`} task={task} onGraded={graded} onNext={() => setIndex((i) => i + 1)} onSkip={() => setIndex((i) => i + 1)} />
+        </div>
+      </div>
+    );
+  }
+
+  const card = item.card;
   const genusPending = card.fields.includes("genus") && !answers.genus;
 
   async function submit(e: React.FormEvent) {
@@ -144,7 +210,7 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
       setResult(r);
       setPraise(bunt && r.correct ? pickPraise() : null);
       if (withSound && r.correct) playSuccessSound();
-      setStats((s) => (r.correct ? { ...s, correct: s.correct + 1 } : { ...s, wrong: s.wrong + 1 }));
+      graded(r.correct);
     } catch (err) {
       // Karte und Eingaben bleiben stehen, Prüfen kann erneut gedrückt werden
       setSubmitError(err as Error);
@@ -182,19 +248,8 @@ export function PracticeSession({ language, mode, lessonId }: { language: Langua
   return (
     <div data-language={language}>
       <div className="space-y-4">
-        <div className="flex items-center justify-between text-sm text-muted-foreground">
-          <span className="flex items-center gap-2">
-            {/* Bunt: Punkt in der Sprachfarbe, damit man sieht, was man übt */}
-            <span aria-hidden className="hidden size-2.5 rounded-full bg-(--lang) bunt:inline-block" />
-            {MODE_TITLES[mode]}
-          </span>
-          <span>
-            {index + 1} / {cards.length} · ✓ {stats.correct} · ✗ {stats.wrong}
-          </span>
-        </div>
-        <div aria-hidden className="hidden h-2 overflow-hidden rounded-full bg-border bunt:block">
-          <div className="h-full rounded-full bg-(--lang) transition-[width]" style={{ width: `${((index + (result ? 1 : 0)) / cards.length) * 100}%` }} />
-        </div>
+        {header}
+        {grammarNotice}
 
         <Card className={cn("bunt:border-2", bunt && result?.correct && "border-success", animate && result?.correct && "animate-glow")}>
           <CardContent className="space-y-4 py-4 sm:space-y-5 sm:py-6">

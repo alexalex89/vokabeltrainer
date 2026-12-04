@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import { DUE, GrammarTopics, GrammarTrainer, FormTable } from "@/components/grammar/grammar-trainer";
-import { ALL_FEATURES, generate, formTable, type Lexeme } from "@/lib/latin/forms";
-import { gradeBuild, gradeIdentify, type Task } from "@/lib/latin/tasks";
+import { ALL_FEATURES, generate, formTable, type FeatureKey, type Lexeme } from "@/lib/latin/forms";
+import { gradeBuild, gradeIdentify, gradeLemma, gradeSort, type Task } from "@/lib/latin/tasks";
 import { gradeSentence, parseSentence, type SentenceTask } from "@/lib/latin/sentences";
 import { ALL_UNLOCKED } from "@/lib/latin/skills";
 
@@ -367,5 +367,151 @@ describe("ALE-103: Satzaufgaben", () => {
       ["Prädikat und Numerus", "/grammatik?satz=praedikat"],
       ["Satzglieder zuordnen", "/grammatik?satz=satzglieder"],
     ]);
+  });
+});
+
+describe("ALE-104: Einordnen und Form → Lernform", () => {
+  const fetchMock = vi.fn();
+  const posted: { url: string; body: Record<string, unknown> }[] = [];
+  const amare: Lexeme = { vocabId: "w1", paradigm: "conj-a", stem: "am", lemma: "amare", flags: [] };
+  const lexOf: Record<string, Lexeme> = { w1: amare, v1: puella };
+  const sort: Task = {
+    id: "1",
+    type: "sort",
+    skillKey: "verb.praesens",
+    cells: ["1sg", "2sg", "3sg", "1pl", "2pl", "3pl"],
+    items: [
+      { vocabId: "w1", form: "amat" },
+      { vocabId: "t1", form: "saepe" },
+      { vocabId: "w1", form: "amant" },
+      { vocabId: "t2", form: "nunc" },
+    ],
+  };
+  const long = "lieben, gern haben, sehr mögen und noch viel mehr Bedeutungen";
+  const lemma: Task = {
+    id: "2",
+    type: "lemma",
+    skillKey: "subst.nom-akk",
+    form: "puellam",
+    lemmas: [
+      { vocabId: "w1", text: "amare, amo" },
+      { vocabId: "v1", text: "puella, -ae f" },
+    ],
+    meanings: [
+      { vocabId: "v1", text: "Mädchen" },
+      { vocabId: "w1", text: long },
+    ],
+  };
+  function serve(tasks: Task[]) {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/grammar/tasks")) return json({ tasks });
+      const body = JSON.parse(String(init?.body));
+      posted.push({ url, body });
+      if (url === "/api/grammar/sort/answer") {
+        const items = body.items as { vocabId: string; form: string; cell: FeatureKey | null }[];
+        return json(gradeSort(items.map((i) => ({ vocabId: i.vocabId, lex: lexOf[i.vocabId] ?? null, form: i.form, cell: i.cell, known: ALL_FEATURES }))));
+      }
+      const cands = (body.candidates as string[]).map((id) => ({ lex: lexOf[id], term: id, meanings: ["x"], known: ALL_FEATURES }));
+      return json(gradeLemma(body.form, cands, body.lemma, body.meaning));
+    });
+  }
+  beforeEach(() => {
+    fetchMock.mockReset();
+    posted.length = 0;
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const tile = (name: string) => within(screen.getByRole("group", { name: "Wörter" })).getByRole("button", { name });
+  const place = (key: string) => document.querySelector(`[data-place="${key}"]`) as HTMLElement;
+
+  it("sort: several words per field and in „keine Form“, a placed word can be taken back, all must be placed", async () => {
+    serve([sort]);
+    render(<GrammarTrainer topic="verben" />);
+    expect(await screen.findByTestId("grammar-prompt")).toHaveTextContent("Ordne die Wörter ein.");
+    expect(screen.queryByTestId("grammar-word")).not.toBeInTheDocument();
+
+    fireEvent.click(tile("amat"));
+    fireEvent.click(place("3sg"));
+    fireEvent.click(tile("amant"));
+    fireEvent.click(place("3sg")); // falsch, gleich wieder aufheben
+    expect(place("3sg")).toHaveTextContent("amatamant");
+    fireEvent.click(place("3sg")); // nichts ausgewählt: letztes Wort aufheben
+    expect(place("3sg")).toHaveTextContent("amat");
+    expect(tile("amant")).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(place("3pl"));
+    fireEvent.click(tile("saepe"));
+    fireEvent.click(place("none"));
+    fireEvent.click(screen.getByRole("button", { name: "Prüfen" }));
+    expect(await screen.findByText("Ordne zuerst alle Wörter ein.")).toBeInTheDocument();
+    expect(posted).toHaveLength(0);
+    fireEvent.click(tile("nunc"));
+    fireEvent.click(place("none"));
+    expect(place("none")).toHaveTextContent("saepenunc");
+
+    fireEvent.click(screen.getByRole("button", { name: "Prüfen" }));
+    expect(await screen.findByTestId("grammar-feedback")).toHaveTextContent("Richtig!");
+    expect(posted[0]).toEqual({
+      url: "/api/grammar/sort/answer",
+      body: {
+        skillKey: "verb.praesens",
+        items: [
+          { vocabId: "w1", form: "amat", cell: "3sg" },
+          { vocabId: "t1", form: "saepe", cell: null },
+          { vocabId: "w1", form: "amant", cell: "3pl" },
+          { vocabId: "t2", form: "nunc", cell: null },
+        ],
+      },
+    });
+    expect(screen.getByTestId("grammar-feedback")).toHaveTextContent("saepe: keine Form");
+    fireEvent.click(screen.getByRole("button", { name: "Weiter" }));
+    expect(await screen.findByTestId("grammar-score")).toHaveTextContent("1 von 1");
+  });
+
+  it("sort: a wrong placement is shown with the right fields", async () => {
+    serve([sort]);
+    render(<GrammarTrainer topic="verben" />);
+    await screen.findByTestId("grammar-prompt");
+    for (const [name, key] of [["amat", "1sg"], ["saepe", "2sg"], ["amant", "3pl"], ["nunc", "none"]]) {
+      fireEvent.click(tile(name));
+      fireEvent.click(place(key));
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Prüfen" }));
+    const fb = await screen.findByTestId("grammar-feedback");
+    expect(fb).toHaveTextContent("Leider falsch.");
+    expect(fb).toHaveTextContent("✗ amat: 3. Pers. Sg.");
+    expect(fb).toHaveTextContent("✗ saepe: keine Form");
+  });
+
+  it("lemma: choose lemma and meaning per chips; long meanings wrap inside the chip", async () => {
+    serve([lemma]);
+    render(<GrammarTrainer topic="nom-akk" />);
+    expect(await screen.findByTestId("grammar-prompt")).toHaveTextContent("puellam");
+    const longChip = screen.getByRole("radio", { name: long });
+    expect(longChip.className).toContain("whitespace-normal");
+    expect(longChip.className).toContain("min-h-11");
+    expect(longChip.className).not.toContain("whitespace-nowrap");
+
+    fireEvent.click(screen.getByRole("radio", { name: "puella, -ae f" }));
+    fireEvent.click(screen.getByRole("button", { name: "Prüfen" }));
+    expect(await screen.findByText("Wähle eine Lernform und eine Bedeutung.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: "Mädchen" }));
+    fireEvent.click(screen.getByRole("button", { name: "Prüfen" }));
+    expect(await screen.findByTestId("grammar-feedback")).toHaveTextContent("Richtig!");
+    expect(posted[0]).toEqual({ url: "/api/grammar/lemma/answer", body: { skillKey: "subst.nom-akk", form: "puellam", candidates: ["w1", "v1"], lemma: "v1", meaning: "v1" } });
+    expect(screen.getByTestId("form-table")).toBeInTheDocument();
+  });
+
+  it("identify (ALE-104): the diagnosis explains a wrong tapped reading", async () => {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/grammar/tasks")) return json({ tasks: [{ ...identify, form: "puellas", key: "akk.pl" }] });
+      const body = JSON.parse(String(init?.body));
+      return json(gradeIdentify(puella, body.key, body.answer, ALL_FEATURES));
+    });
+    render(<GrammarTrainer topic="dativ" />);
+    await screen.findByTestId("grammar-prompt");
+    fireEvent.click(screen.getByRole("button", { name: "Akk. Sg." }));
+    fireEvent.click(screen.getByRole("button", { name: "Prüfen" }));
+    expect(await screen.findByTestId("grammar-feedback")).toHaveTextContent("„puellam“ ist Akk. Sg. – gefragt war Akk. Pl. (puellas).");
   });
 });
