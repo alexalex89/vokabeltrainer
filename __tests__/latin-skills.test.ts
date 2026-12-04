@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { ALL_UNLOCKED, SKILL_CATALOG, SKILL_KEYS, featuresFor, isSkillKey, unlockedFrom } from "@/lib/latin/skills";
 import { TOPIC_SKILLS, availableTopics, buildTasks, type Task, type TaskEntry } from "@/lib/latin/tasks";
+import { taskVocabIds } from "./helpers";
 import type { Lexeme } from "@/lib/latin/forms";
 
 /** ALE-100: Fertigkeitenkatalog und Freischaltung (rein, ohne Datenbank). */
@@ -89,8 +90,8 @@ describe("unlockedFrom – streng", () => {
     const tasks: Task[] = [];
     for (let i = 0; i < 30; i++) tasks.push(...buildTasks("gemischt", [entry(ambulare), entry(esse), entry(puella)], u));
     expect(tasks.length).toBeGreaterThan(0);
-    expect(new Set(tasks.map((t) => t.vocabId))).toEqual(new Set(["esse"]));
-    const keys = new Set(tasks.flatMap((t) => (t.type === "chain" ? t.steps.map((s) => s.key) : [t.key])));
+    expect(new Set(tasks.flatMap(taskVocabIds))).toEqual(new Set(["esse"]));
+    const keys = new Set(tasks.flatMap((t) => (t.type === "chain" ? t.steps.map((s) => s.key) : t.type === "sort" || t.type === "lemma" ? [] : [t.key])));
     expect(keys.has("1sg") || keys.has("2pl")).toBe(true);
   });
 });

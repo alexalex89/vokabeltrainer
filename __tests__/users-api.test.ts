@@ -11,7 +11,7 @@ const mockPrisma = vi.hoisted(() => ({
   progress: { findMany: vi.fn(), deleteMany: vi.fn() },
   attempt: { groupBy: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn() },
   grammarAttempt: { groupBy: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn() },
-  grammarProgress: { deleteMany: vi.fn() },
+  grammarProgress: { deleteMany: vi.fn(), findMany: vi.fn() },
   lessonRelease: { upsert: vi.fn(), deleteMany: vi.fn() },
   $transaction: vi.fn(),
 }));
@@ -235,7 +235,13 @@ describe("GET /api/users/[id]/stats", () => {
     mockPrisma.lesson.findMany.mockResolvedValue([]);
     mockPrisma.vocab.findMany.mockResolvedValue([]);
     mockPrisma.attempt.findMany.mockResolvedValue([]);
-    expect((await STATS(makeReq("/x?language=latein"), params({ id: "u1" }))).status).toBe(200);
+    mockPrisma.grammarAttempt.findMany.mockResolvedValue([]);
+    // ALE-104: Fertigkeiten-Übersicht aus dem Lernstand genau dieses Benutzers
+    mockPrisma.grammarProgress.findMany.mockResolvedValue([{ userId: "u1", skillKey: "verb.3p", mode: "erkennen", box: 2, correctCount: 3, wrongCount: 1, lastAskedAt: null, lastWrongAt: null }]);
+    const res = await STATS(makeReq("/x?language=latein"), params({ id: "u1" }));
+    expect(res.status).toBe(200);
+    expect((await res.json()).skills).toMatchObject([{ skillKey: "verb.3p", mode: "erkennen", box: 2, correct: 3, wrong: 1, due: true }]);
+    expect(mockPrisma.grammarProgress.findMany).toHaveBeenCalledWith({ where: { userId: "u1" } });
     expect(mockPrisma.lesson.findMany.mock.calls[0][0].where).toEqual({ textbook: { language: "latein" } });
     for (const [args] of mockPrisma.attempt.findMany.mock.calls) expect(args.where.userId).toBe("u1");
   });

@@ -37,6 +37,12 @@ export function isDue(v: LeitnerState, now: Date): boolean {
   return berlinDayNumber(now) - berlinDayNumber(v.lastAskedAt) >= interval;
 }
 
+/** Berliner Tagesnummer, ab der eine Einheit fällig ist (wie `isDue`): nie gefragt oder Fach 1 → `now`. */
+export function dueDayNumber(v: LeitnerState, now: Date): number {
+  if (!v.lastAskedAt || v.box <= 1) return berlinDayNumber(now);
+  return berlinDayNumber(v.lastAskedAt) + BOX_INTERVAL_DAYS[Math.min(v.box, LEITNER_BOXES) - 1];
+}
+
 export interface SessionCard extends LeitnerState {
   id: string;
   lessonId: string;

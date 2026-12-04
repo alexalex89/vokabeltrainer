@@ -3,7 +3,7 @@ import { ERROR_WINDOW_DAYS, isDue } from "@/lib/leitner";
 import { LEITNER_SKILL_KEYS, isSentenceSkillKey, leitnerSkillUnlocked, unlockedSkillsFor, type LeitnerSkillKey, type SentenceSkillKey, type Unlocked } from "@/lib/latin/skills";
 import { buildSentence, sentenceTask, type SentenceExercise, type SentenceTask } from "@/lib/latin/sentences";
 import { NEW_PROGRESS, type GrammarMode, type GrammarProgressState } from "@/lib/latin/progress";
-import { ROUND_SIZE, chipsFor, knownKeys, pick, type Rng, type Task, type TaskEntry, type TopicSkill } from "@/lib/latin/tasks";
+import { ROUND_SIZE, chipsFor, knownKeys, pick, type Rng, type TaskEntry, type TopicSkill, type WordTask } from "@/lib/latin/tasks";
 
 /**
  * „Fällige Grammatik“ (ALE-101): eine Runde aus fälligen bzw. schwachen Fertigkeiten (Fertigkeit × Modus), nur aus
@@ -135,7 +135,7 @@ export function dueUnits(entries: readonly TaskEntry[], unlocked: Unlocked, prog
 }
 
 export interface DueRound {
-  tasks: (Task | SentenceTask)[];
+  tasks: (WordTask | SentenceTask)[];
   units: DueUnit[];
   /** Warum die Runde leer ist: keine übbare Grammatik oder gerade nichts fällig bzw. schwach. */
   reason?: "no-words" | "nothing-due";
@@ -159,7 +159,7 @@ export function buildDueRound(
   if (units.length < count) units.push(...weak.slice(0, count - units.length));
   if (!units.length) return { tasks: [], units: [], reason: "nothing-due" };
 
-  const tasks: (Task | SentenceTask)[] = [];
+  const tasks: (WordTask | SentenceTask)[] = [];
   // Obergrenze: eine Satz-Einheit kann trotz Vorprüfung einmal keinen Satz liefern
   for (let i = 0; tasks.length < count && i < count * 5; i++) {
     const unit = units[i % units.length];

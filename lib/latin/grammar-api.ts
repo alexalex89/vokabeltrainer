@@ -2,8 +2,8 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/prisma/generated/prisma/client/client";
 import { LESSON_ORDER, visibleLessonWhere, type Learner } from "@/lib/learner";
 import { syncLexemes, toLexeme, type LexemeConfirmation } from "@/lib/latin/lexemes";
-import { FLAGS, NOUN_PARADIGMS, PARADIGM_LABELS, VERB_PARADIGMS, formTable, isNounKey, isVerbKey, isVerbParadigm, type FeatureKey, type Flag, type Lexeme, type Paradigm, type TableRow } from "@/lib/latin/forms";
-import { availableTopics, isFeatureKey, isTaskType, isTopicAvailable, isTopicSkill, knownKeys, skillFits, topicCovers, topicOfSkill, validKeys, type TaskEntry, type TaskType, type Topic, type TopicSkill } from "@/lib/latin/tasks";
+import { FLAGS, NOUN_PARADIGMS, PARADIGM_LABELS, VERB_PARADIGMS, formTable, plain, isNounKey, isVerbKey, isVerbParadigm, type FeatureKey, type Flag, type Lexeme, type Paradigm, type TableRow } from "@/lib/latin/forms";
+import { MAX_SORT_ITEMS, MIN_SORT_FORMS, availableTopics, isFeatureKey, isFormTaskType, isTopicAvailable, isTopicSkill, knownKeys, skillFits, isTrapTerm, topicCovers, topicOfSkill, validKeys, type FormTaskType, type TaskEntry, type Topic, type TopicSkill, type TrapWord } from "@/lib/latin/tasks";
 import { LEITNER_SKILL_KEYS, SKILL_KEYS, featuresFor, isSkillKey, leitnerSkillUnlocked, unlockedFrom, unlockedSkillsFor, type SkillKey, type Unlocked } from "@/lib/latin/skills";
 import { lessonNews, lessonPatternTables, patternTables, type LessonNews, type PatternTable } from "@/lib/latin/patterns";
 import { rulesFor, type RuleView } from "@/lib/latin/rules";
@@ -85,7 +85,7 @@ export async function loadLexeme(learner: Learner, vocabId: string): Promise<Loa
 
 export interface GrammarAnswer {
   vocabId: string;
-  taskType: TaskType;
+  taskType: FormTaskType;
   skillKey: TopicSkill;
   key: FeatureKey;
   /** Bestimmen: angetippte Merkmale; Bilden/Kette: Eingabe. */
@@ -101,7 +101,8 @@ export function parseGrammarAnswer(body: unknown): { ok: true; value: GrammarAns
   if (typeof body !== "object" || body === null) return { ok: false, error: "body must be an object" };
   const b = body as Record<string, unknown>;
   if (typeof b.vocabId !== "string" || !b.vocabId) return { ok: false, error: "vocabId is required" };
-  if (!isTaskType(b.taskType)) return { ok: false, error: "taskType must be identify, build or chain" };
+  // Einordnen und Form → Lernform (ALE-104) haben eigene Routen
+  if (!isFormTaskType(b.taskType)) return { ok: false, error: "taskType must be identify, build or chain" };
   if (!isTopicSkill(b.skillKey)) return { ok: false, error: "unknown skillKey" };
   if (!isFeatureKey(b.key)) return { ok: false, error: "unknown key" };
   if (b.taskType === "identify") {
@@ -134,6 +135,95 @@ export async function loadLexemes(learner: Learner, vocabIds: readonly string[])
   if (vocabIds.some((id) => !vocabs.some((v) => v.id === id))) return { found: false };
   const states = await syncLexemes(vocabs);
   return { found: true, lexemes: new Map(vocabs.map((v) => [v.id, toLexeme(v, states.get(v.id))])) };
+}
+
+/** Fallen-Kandidaten fürs Einordnen (ALE-104): Wörter der Wortart „sonstige“ aus den sichtbaren Latein-Lektionen, je ein Wort. */
+export async function loadTraps(learner: Learner): Promise<TrapWord[]> {
+  const vocabs = await prisma.vocab.findMany({
+    where: { lesson: latinLessons(learner), wordType: "other" },
+    select: { id: true, term: true },
+    orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+  });
+  return vocabs.filter((v) => isTrapTerm(v.term)).map((v) => ({ vocabId: v.id, term: v.term }));
+}
+
+export interface LoadedWord {
+  vocabId: string;
+  term: string;
+  meanings: string[];
+  wordType: string;
+  /** null: das Wort wird nicht geübt (sonstige Wortart, unsicher, ausgeschlossen). */
+  lexeme: Lexeme | null;
+}
+
+export type LoadedWords = { found: false } | { found: true; words: Map<string, LoadedWord> };
+
+/** Wörter aus den sichtbaren Latein-Lektionen mit Wortart und frischer Klassifikation (Einordnen, Form → Lernform). */
+export async function loadWords(learner: Learner, vocabIds: readonly string[]): Promise<LoadedWords> {
+  const ids = [...new Set(vocabIds)];
+  const vocabs = await prisma.vocab.findMany({ where: { id: { in: ids }, lesson: latinLessons(learner) }, select: VOCAB_SELECT });
+  if (ids.some((id) => !vocabs.some((v) => v.id === id))) return { found: false };
+  const states = await syncLexemes(vocabs);
+  return {
+    found: true,
+    words: new Map(
+      vocabs.map((v) => [v.id, { vocabId: v.id, term: v.term, meanings: splitMeanings(v.meanings), wordType: v.wordType, lexeme: toLexeme(v, states.get(v.id)) }]),
+    ),
+  };
+}
+
+export interface SortAnswerBody {
+  skillKey: TopicSkill;
+  items: { vocabId: string; form: string; cell: FeatureKey | null }[];
+}
+
+/**
+ * Body von POST /api/grammar/sort/answer (ALE-104): `{ skillKey, items: [{ vocabId, form, cell }] }`, `cell` null =
+ * „keine Form“. Ob Wörter, Formen und Fallen zusammenpassen und frei sind, prüft `checkSort`.
+ */
+export function parseSortAnswer(body: unknown): { ok: true; value: SortAnswerBody } | { ok: false; error: string } {
+  if (typeof body !== "object" || body === null) return { ok: false, error: "body must be an object" };
+  const b = body as Record<string, unknown>;
+  if (!isTopicSkill(b.skillKey)) return { ok: false, error: "unknown skillKey" };
+  const raw = b.items;
+  if (!Array.isArray(raw) || raw.length < MIN_SORT_FORMS || raw.length > MAX_SORT_ITEMS) {
+    return { ok: false, error: `items must be a list of ${MIN_SORT_FORMS} to ${MAX_SORT_ITEMS} entries` };
+  }
+  const items: SortAnswerBody["items"] = [];
+  for (const x of raw as unknown[]) {
+    const item = (typeof x === "object" && x !== null ? x : {}) as Record<string, unknown>;
+    if (typeof item.vocabId !== "string" || !item.vocabId || typeof item.form !== "string" || !item.form.trim() || item.form.length > MAX_INPUT_LENGTH) {
+      return { ok: false, error: "each item needs vocabId and form" };
+    }
+    if (item.cell !== null && !isFeatureKey(item.cell)) return { ok: false, error: "cell must be a feature key or null" };
+    items.push({ vocabId: item.vocabId, form: item.form, cell: item.cell });
+  }
+  if (new Set(items.map((i) => `${i.vocabId}|${plain(i.form)}`)).size !== items.length) return { ok: false, error: "items must be distinct" };
+  return { ok: true, value: { skillKey: b.skillKey, items } };
+}
+
+export interface LemmaAnswerBody {
+  skillKey: TopicSkill;
+  form: string;
+  candidates: string[];
+  lemma: string;
+  meaning: string;
+}
+
+/** Body von POST /api/grammar/lemma/answer (ALE-104): `{ skillKey, form, candidates, lemma, meaning }`; `checkLemma` prüft den Rest. */
+export function parseLemmaAnswer(body: unknown): { ok: true; value: LemmaAnswerBody } | { ok: false; error: string } {
+  if (typeof body !== "object" || body === null) return { ok: false, error: "body must be an object" };
+  const b = body as Record<string, unknown>;
+  if (!isTopicSkill(b.skillKey)) return { ok: false, error: "unknown skillKey" };
+  if (typeof b.form !== "string" || !b.form.trim() || b.form.length > MAX_INPUT_LENGTH) return { ok: false, error: `form must be a string (max ${MAX_INPUT_LENGTH})` };
+  const c = b.candidates;
+  if (!Array.isArray(c) || c.length < 2 || c.length > 4 || !c.every((id) => typeof id === "string" && id) || new Set(c).size !== c.length) {
+    return { ok: false, error: "candidates must be a list of 2 to 4 distinct vocab ids" };
+  }
+  if (typeof b.lemma !== "string" || !c.includes(b.lemma) || typeof b.meaning !== "string" || !c.includes(b.meaning)) {
+    return { ok: false, error: "lemma and meaning must be candidates" };
+  }
+  return { ok: true, value: { skillKey: b.skillKey, form: b.form, candidates: c as string[], lemma: b.lemma, meaning: b.meaning } };
 }
 
 export interface SentenceAnswerBody {

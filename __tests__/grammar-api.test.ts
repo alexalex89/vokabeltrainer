@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { as, jsonReq, makeReq, params } from "./helpers";
+import { as, jsonReq, makeReq, params, taskVocabIds } from "./helpers";
 import { fingerprint } from "@/lib/latin/classify";
 
 const mockPrisma = vi.hoisted(() => ({
@@ -24,6 +24,8 @@ import { GET as LOOKUP } from "@/app/api/grammar/lookup/route";
 import { GET as LESSON } from "@/app/api/grammar/lesson/route";
 import { GET as SENTENCES } from "@/app/api/grammar/sentences/route";
 import { POST as SENTENCE_ANSWER } from "@/app/api/grammar/sentences/answer/route";
+import { POST as SORT_ANSWER } from "@/app/api/grammar/sort/answer/route";
+import { POST as LEMMA_ANSWER } from "@/app/api/grammar/lemma/answer/route";
 import { ADMIN_CHANGED_REASON } from "@/lib/latin/lexemes";
 import { GET as LESSON_SKILLS } from "@/app/api/lessons/[id]/skills/route";
 import { PUT as SKILL_ON, DELETE as SKILL_OFF } from "@/app/api/lessons/[id]/skills/[skillKey]/route";
@@ -48,6 +50,15 @@ const visibleLatin = {
   OR: [{ releases: { some: { userId: "u1", granted: true } } }, { AND: [{ releasedToAll: true }, { releases: { none: { userId: "u1", granted: false } } }] }],
   textbook: { language: "latein" },
 };
+
+/** ALE-104: wie Prisma – Formentrainer-Wörter (verb/noun), Fallen (other) oder bestimmte IDs, je nach Abfrage. */
+const serveVocabs = (...vocabs: ReturnType<typeof word>[]) =>
+  mockPrisma.vocab.findMany.mockImplementation(async (args?: { where: { wordType?: unknown; id?: { in: string[] } } }) => {
+    const w = args?.where ?? {};
+    if (w.id) return vocabs.filter((v) => w.id!.in.includes(v.id));
+    if (w.wordType === "other") return vocabs.filter((v) => v.wordType === "other");
+    return vocabs.filter((v) => v.wordType !== "other");
+  });
 
 const answer = (body: unknown, init = LEARNER) => ANSWER(jsonReq("/api/grammar/answer", "POST", body, init));
 
@@ -85,12 +96,12 @@ describe("GET /api/grammar/tasks", () => {
   });
 
   it("only uses verbs and nouns from visible Latin lessons and only usable words", async () => {
-    mockPrisma.vocab.findMany.mockResolvedValue([puella, ambulare, victor]);
+    serveVocabs(puella, ambulare, victor);
     const res = await TASKS(makeReq("/api/grammar/tasks?topic=gemischt", LEARNER));
     expect(res.status).toBe(200);
     const { tasks } = await res.json();
     expect(tasks).toHaveLength(10);
-    for (const t of tasks) expect(["v1", "v2"]).toContain(t.vocabId);
+    for (const t of tasks) for (const id of taskVocabIds(t)) expect(["v1", "v2"]).toContain(id);
     expect(mockPrisma.vocab.findMany.mock.calls[0][0].where).toEqual({ lesson: visibleLatin, wordType: { in: ["verb", "noun"] } });
     // Klassifikation wird gespeichert, auch für das unsichere Wort
     expect(mockPrisma.latinLexeme.upsert).toHaveBeenCalledTimes(3);
@@ -294,11 +305,12 @@ describe("ALE-100: Freischaltung der Grammatik", () => {
 
   it("strict: tasks only target unlocked features and chips show only those", async () => {
     lessonsWith(["subst.nom-akk"], ["verb.konj-a"]);
-    mockPrisma.vocab.findMany.mockResolvedValue([puella, ambulare]);
+    serveVocabs(puella, ambulare);
     const { tasks } = await (await TASKS(makeReq("/api/grammar/tasks?topic=gemischt", LEARNER))).json();
     expect(tasks.length).toBeGreaterThan(0);
     for (const t of tasks) {
-      expect(t.vocabId).toBe("v1"); // Verben: keine Person frei
+      for (const id of taskVocabIds(t)) expect(id).toBe("v1"); // Verben: keine Person frei
+      if (t.type === "sort" || t.type === "lemma") continue;
       if (t.type === "identify") expect(t.chips).toEqual(["nom.sg", "akk.sg", "nom.pl", "akk.pl"]);
       if (t.type !== "chain") expect(t.key.startsWith("dat.")).toBe(false);
       if (t.type === "chain") expect(t.steps.every((s: { key: string }) => !s.key.startsWith("dat."))).toBe(true);
@@ -793,6 +805,158 @@ describe("ALE-103: Satzaufgaben (/api/grammar/sentences)", () => {
     ]) {
       expect((await post(body)).status, JSON.stringify(body)).toBe(400);
     }
+    expect(mockPrisma.grammarAttempt.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("ALE-104: Einordnen und Form → Lernform", () => {
+  const amica = word("v6", "amīca", { genus: "f", meanings: ["Freundin"] });
+  const girl = { ...puella, meanings: ["Mädchen"] };
+  const et = word("v7", "et", { wordType: "other" });
+  const phrase = word("v8", "et … et", { wordType: "other" });
+  const sortPost = (body: unknown, init = LEARNER) => SORT_ANSWER(jsonReq("/api/grammar/sort/answer", "POST", body, init));
+  const lemmaPost = (body: unknown, init = LEARNER) => LEMMA_ANSWER(jsonReq("/api/grammar/lemma/answer", "POST", body, init));
+  const items = [
+    { vocabId: "v1", form: "puella", cell: "nom.sg" },
+    { vocabId: "v1", form: "puellam", cell: "akk.sg" },
+    { vocabId: "v1", form: "puellis", cell: "dat.pl" },
+    { vocabId: "v4", form: "saepe", cell: null },
+  ];
+  const progress = () => mockPrisma.grammarProgress.upsert.mock.calls.map((c) => [c[0].where.userId_skillKey_mode.skillKey, c[0].where.userId_skillKey_mode.mode, c[0].create.wrongCount === 1 ? "falsch" : "richtig"]);
+
+  beforeEach(() => serveVocabs(girl, ambulare, victor, saepe, amica, et, phrase));
+
+  it("GET tasks: traps only from visible Latin words of type other, single words; no solution in sort or lemma tasks", async () => {
+    const seen = { sort: 0, lemma: 0 };
+    for (let i = 0; i < 6; i++) {
+      const { tasks } = await (await TASKS(makeReq("/api/grammar/tasks?topic=gemischt", LEARNER))).json();
+      for (const t of tasks) {
+        if (t.type === "sort") {
+          seen.sort++;
+          expect(Object.keys(t).sort()).toEqual(["cells", "id", "items", "skillKey", "type"]);
+          for (const item of t.items) {
+            expect(Object.keys(item).sort()).toEqual(["form", "vocabId"]);
+            expect(["v1", "v2", "v4", "v6", "v7"]).toContain(item.vocabId); // nie das unsichere Wort, nie „et … et“
+          }
+        }
+        if (t.type === "lemma") {
+          seen.lemma++;
+          expect(Object.keys(t).sort()).toEqual(["form", "id", "lemmas", "meanings", "skillKey", "type"]);
+        }
+      }
+    }
+    expect(seen.sort + seen.lemma).toBeGreaterThan(0);
+    expect(mockPrisma.vocab.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { lesson: visibleLatin, wordType: "other" } }));
+  });
+
+  it("sort: grades on the server, logs the attempt and records each skill in erkennen", async () => {
+    const res = await sortPost({ skillKey: "subst.dat", items });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.correct).toBe(true);
+    expect(body.items).toEqual([
+      { vocabId: "v1", form: "puella", correct: true, expected: ["nom.sg"] },
+      { vocabId: "v1", form: "puellam", correct: true, expected: ["akk.sg"] },
+      { vocabId: "v1", form: "puellis", correct: true, expected: ["dat.pl"] },
+      { vocabId: "v4", form: "saepe", correct: true, expected: [] },
+    ]);
+    expect(mockPrisma.vocab.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ["v1", "v4"] }, lesson: visibleLatin } }));
+    expect(mockPrisma.grammarAttempt.create).toHaveBeenCalledWith({
+      data: { userId: "u1", skillKey: "subst.dat", taskType: "sort", vocabId: null, features: { items: items.map(({ vocabId, form, cell }) => ({ vocabId, form, cell })) }, correct: true },
+    });
+    expect(progress()).toEqual([
+      ["subst.nom", "erkennen", "richtig"],
+      ["subst.akk", "erkennen", "richtig"],
+      ["subst.dat", "erkennen", "richtig"],
+      ["subst.dekl-a", "erkennen", "richtig"],
+    ]);
+  });
+
+  it("sort: a wrong tile makes its skills wrong; a misplaced trap only the overall result", async () => {
+    const wrongTile = items.map((i) => (i.form === "puellam" ? { ...i, cell: "nom.sg" } : i));
+    expect((await (await sortPost({ skillKey: "subst.dat", items: wrongTile })).json()).correct).toBe(false);
+    expect(progress()).toEqual([
+      ["subst.akk", "erkennen", "falsch"],
+      ["subst.dekl-a", "erkennen", "falsch"],
+      ["subst.nom", "erkennen", "richtig"],
+      ["subst.dat", "erkennen", "richtig"],
+    ]);
+    mockPrisma.grammarProgress.upsert.mockClear();
+    const wrongTrap = items.map((i) => (i.vocabId === "v4" ? { ...i, cell: "dat.sg" } : i));
+    const body = await (await sortPost({ skillKey: "subst.dat", items: wrongTrap })).json();
+    expect(body.correct).toBe(false);
+    expect(body.items[3]).toEqual({ vocabId: "v4", form: "saepe", correct: false, expected: [] });
+    expect(progress().every((p) => p[2] === "richtig")).toBe(true);
+  });
+
+  it("sort: ambiguous forms may go into any of their cells, several tiles per cell", async () => {
+    const two = [
+      { vocabId: "v1", form: "puellae", cell: "nom.pl" },
+      { vocabId: "v6", form: "amicae", cell: "dat.sg" },
+      { vocabId: "v6", form: "amica", cell: "nom.sg" },
+      { vocabId: "v1", form: "puella", cell: "nom.sg" },
+    ];
+    expect((await (await sortPost({ skillKey: "subst.dat", items: two })).json()).correct).toBe(true);
+  });
+
+  it("sort: invisible words 404, unusable words 409, nonsense 400, locked grammar 409", async () => {
+    serveVocabs(girl, saepe); // v6 nicht sichtbar
+    expect((await sortPost({ skillKey: "subst.dat", items: [...items.slice(0, 3), { vocabId: "v6", form: "amica", cell: "nom.sg" }] })).status).toBe(404);
+    serveVocabs(girl, saepe, victor);
+    expect((await sortPost({ skillKey: "subst.dat", items: [...items, { vocabId: "v3", form: "victor", cell: "nom.sg" }] })).status).toBe(409);
+    // Falle mit fremder Schreibweise, Form eines anderen Wortes, Verb-Zelle bei Substantiven, falsches Thema
+    expect((await sortPost({ skillKey: "subst.dat", items: [...items.slice(0, 3), { vocabId: "v4", form: "nunc", cell: null }] })).status).toBe(400);
+    expect((await sortPost({ skillKey: "subst.dat", items: [...items.slice(0, 3), { vocabId: "v1", form: "puellum", cell: "akk.sg" }] })).status).toBe(400);
+    expect((await sortPost({ skillKey: "subst.dat", items: [...items.slice(0, 3), { vocabId: "v4", form: "saepe", cell: "3sg" }] })).status).toBe(400);
+    expect((await sortPost({ skillKey: "verb.praesens", items })).status).toBe(400);
+    for (const body of [null, { skillKey: "x", items }, { skillKey: "subst.dat", items: items.slice(0, 2) }, { skillKey: "subst.dat", items: [...items, items[0]] }, { skillKey: "subst.dat", items: [...items.slice(0, 3), { vocabId: "v4", form: "saepe", cell: "gen.sg" }] }]) {
+      expect((await sortPost(body)).status).toBe(400);
+    }
+    serveVocabs(girl, saepe);
+    lessonsWith(["subst.nom-akk"]);
+    expect((await sortPost({ skillKey: "subst.nom-akk", items })).status).toBe(409); // puellis: Dativ gesperrt
+    expect(mockPrisma.grammarAttempt.create).not.toHaveBeenCalled();
+  });
+
+  const lemmaBody = { skillKey: "subst.nom-akk", form: "puellam", candidates: ["v6", "v1"], lemma: "v1", meaning: "v1" };
+
+  it("lemma: grades on the server and records the skills of the word the form belongs to", async () => {
+    const res = await lemmaPost(lemmaBody);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ correct: true, expected: ["v1"], solution: "„puellam“ gehört zu puella – „Mädchen“." });
+    expect(mockPrisma.grammarAttempt.create).toHaveBeenCalledWith({
+      data: { userId: "u1", skillKey: "subst.nom-akk", taskType: "lemma", vocabId: "v1", features: { form: "puellam", candidates: ["v6", "v1"], lemma: "v1", meaning: "v1" }, correct: true },
+    });
+    expect(progress()).toEqual([
+      ["subst.akk", "erkennen", "richtig"],
+      ["subst.dekl-a", "erkennen", "richtig"],
+    ]);
+  });
+
+  it("lemma: logs the form without macrons", async () => {
+    await lemmaPost({ ...lemmaBody, form: "Puellām" });
+    expect(mockPrisma.grammarAttempt.create.mock.calls[0][0].data.features.form).toBe("puellam");
+  });
+
+  it("lemma: wrong lemma or wrong meaning is wrong", async () => {
+    expect((await (await lemmaPost({ ...lemmaBody, lemma: "v6", meaning: "v6" })).json()).correct).toBe(false);
+    expect((await (await lemmaPost({ ...lemmaBody, meaning: "v6" })).json()).correct).toBe(false);
+    expect(progress().every((p) => p[2] === "falsch")).toBe(true);
+  });
+
+  it("lemma: 404 invisible, 409 unusable or locked, 400 nonsense", async () => {
+    serveVocabs(girl);
+    expect((await lemmaPost(lemmaBody)).status).toBe(404);
+    serveVocabs(girl, amica, victor, saepe);
+    expect((await lemmaPost({ ...lemmaBody, candidates: ["v3", "v1"] })).status).toBe(409);
+    expect((await lemmaPost({ ...lemmaBody, candidates: ["v4", "v1"] })).status).toBe(409);
+    expect((await lemmaPost({ ...lemmaBody, form: "puellum" })).status).toBe(400);
+    expect((await lemmaPost({ ...lemmaBody, skillKey: "verb.praesens" })).status).toBe(400);
+    for (const body of [null, { ...lemmaBody, candidates: ["v1"] }, { ...lemmaBody, lemma: "v9" }, { ...lemmaBody, candidates: ["v1", "v1"] }, { ...lemmaBody, form: "x".repeat(101) }]) {
+      expect((await lemmaPost(body)).status).toBe(400);
+    }
+    lessonsWith(["subst.nom"]);
+    expect((await lemmaPost({ ...lemmaBody, skillKey: "subst.nom-akk" })).status).toBe(409); // Akkusativ gesperrt
     expect(mockPrisma.grammarAttempt.create).not.toHaveBeenCalled();
   });
 });

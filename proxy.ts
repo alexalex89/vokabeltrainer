@@ -6,7 +6,7 @@ import { canManage } from "@/lib/auth";
  * und nur mit der Rolle "Admin" erlaubt (deny-by-default: neue Routen sind automatisch geschützt).
  * Mutationen außerhalb von /api (z. B. Server Actions) erfasst dieser Proxy nicht, siehe lib/auth.ts.
  */
-export const LEARNING_API_PATHS: readonly string[] = ["/api/design", "/api/grammar/answer", "/api/grammar/due", "/api/grammar/lesson", "/api/grammar/lookup", "/api/grammar/sentences", "/api/grammar/sentences/answer", "/api/grammar/tasks", "/api/grammar/topics", "/api/health", "/api/me", "/api/overview", "/api/practice", "/api/practice/answer", "/api/stats", "/api/study"];
+export const LEARNING_API_PATHS: readonly string[] = ["/api/design", "/api/grammar/answer", "/api/grammar/due", "/api/grammar/lemma/answer", "/api/grammar/lesson", "/api/grammar/lookup", "/api/grammar/sentences", "/api/grammar/sentences/answer", "/api/grammar/sort/answer", "/api/grammar/tasks", "/api/grammar/topics", "/api/health", "/api/me", "/api/overview", "/api/practice", "/api/practice/answer", "/api/stats", "/api/study"];
 
 export function proxy(req: NextRequest) {
   if (LEARNING_API_PATHS.includes(req.nextUrl.pathname) || canManage(req.headers)) return NextResponse.next();

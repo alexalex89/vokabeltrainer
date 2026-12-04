@@ -9,6 +9,7 @@ import { formatDay, type DayActivity, type Streak, type Tally } from "@/lib/stat
 import { LANGUAGE_LABELS, type Language } from "@/lib/types";
 import { NO_SUBJECTS_MESSAGE, useLearnerLanguages } from "@/components/learner-languages";
 import { cn } from "@/lib/utils";
+import type { SkillRow } from "@/lib/user-stats";
 
 interface Stats {
   streak: Streak;
@@ -16,7 +17,11 @@ interface Stats {
   recent: Tally;
   days: (DayActivity & { boxes: number[] })[];
   lessons: (Tally & { id: string; name: string; textbookName: string; count: number; boxes: number[] })[];
+  /** Latein (ALE-104): Lernstand pro Fertigkeit × Modus; andere Fächer leer. */
+  skills?: SkillRow[];
 }
+
+const MODE_LABELS: Record<SkillRow["mode"], string> = { erkennen: "Erkennen", bilden: "Bilden" };
 
 const RANGES = [14, 30, 90] as const;
 /** Fach 1–5: eine Blautönung hell → dunkel (geordnete Stufen, auf hellem Grund mind. 2:1). */
@@ -148,6 +153,7 @@ export function StatsView({ endpoint = "/api/stats", languages: fixedLanguages }
           <ActivityChart days={stats.days} />
           <BoxChart days={stats.days} />
           <LessonTable lessons={stats.lessons} selected={lessonId} />
+          {!!stats.skills?.length && <SkillList skills={stats.skills} />}
           </div>
         </>
       )}
@@ -357,6 +363,41 @@ function LessonTable({ lessons, selected }: { lessons: Stats["lessons"]; selecte
             ))}
           </tbody>
         </table>
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * Fertigkeiten-Übersicht (ALE-104): je Fertigkeit eine Zeile pro Modus mit Fach, richtig/falsch und Fälligkeit. Als
+ * Liste statt Tabelle, damit auf dem Handy nichts quer scrollt.
+ */
+function SkillList({ skills }: { skills: SkillRow[] }) {
+  const groups = skills.reduce<{ key: string; label: string; rows: SkillRow[] }[]>((acc, r) => {
+    const last = acc[acc.length - 1];
+    if (last?.key === r.skillKey) last.rows.push(r);
+    else acc.push({ key: r.skillKey, label: r.label, rows: [r] });
+    return acc;
+  }, []);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Grammatik: Fertigkeiten</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <p className="text-sm text-muted-foreground">Lernstand pro Fertigkeit, unabhängig von Lektion und Zeitraum.</p>
+        <ul className="space-y-3 text-sm" data-testid="skill-list">
+          {groups.map((g) => (
+            <li key={g.key} className="border-t pt-2">
+              <div className="font-medium break-words">{g.label}</div>
+              {g.rows.map((r) => (
+                <div key={r.mode} className="break-words text-muted-foreground" data-testid={`skill-${r.skillKey}-${r.mode}`}>
+                  {MODE_LABELS[r.mode]} · Fach {r.box} · {r.correct} richtig / {r.wrong} falsch · {r.due ? <span className="font-medium text-foreground">fällig</span> : `fällig ab ${formatDay(r.dueDay)}`}
+                </div>
+              ))}
+            </li>
+          ))}
+        </ul>
       </CardContent>
     </Card>
   );

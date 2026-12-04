@@ -15,6 +15,7 @@ import { NO_SUBJECTS_MESSAGE, useLearnerLanguages } from "@/components/learner-l
 import { cn } from "@/lib/utils";
 import { DUE, DUE_LABEL, LOOKUP_HREF, QUICK_TOPICS, topicHref, useGrammarTopics } from "@/components/grammar/grammar-trainer";
 import { TOPIC_LABELS } from "@/lib/latin/tasks";
+import { SESSION_LIMIT } from "@/lib/leitner";
 
 interface Overview {
   total: number;
@@ -67,6 +68,8 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
       cancelled = true;
     };
   }, [language]);
+
+  const todayCards = Math.min(overview?.due ?? 0, SESSION_LIMIT);
 
   const link = (mode: string, lessonId?: string) =>
     `/lernen?language=${language}&mode=${mode}${lessonId ? `&lessonId=${encodeURIComponent(lessonId)}` : ""}`;
@@ -137,6 +140,27 @@ export function Home({ canManage = false }: { canManage?: boolean }) {
 
       {overview && language && overview.total > 0 && (
         <>
+          {/* ALE-104: Heute-Mix aus fälligen Vokabeln und fälliger Grammatik (nur Latein hat Grammatik) */}
+          {language === "latein" && (
+            <Card data-testid="today-card">
+              <CardHeader>
+                <CardTitle>Heute</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <p className="text-sm text-muted-foreground">
+                  {/* die Runde nimmt höchstens SESSION_LIMIT Karten */}
+                  {todayCards === 0 && hasTopics
+                    ? "Fällige Grammatik"
+                    : `${todayCards === 1 ? "1 fällige Vokabel" : `${todayCards} fällige Vokabeln`}${hasTopics ? " und fällige Grammatik" : ""}`}{" "}
+                  in einer Runde.
+                </p>
+                <Button asChild className={cn("h-11 w-full md:h-9", overview.due === 0 && !hasTopics && "pointer-events-none opacity-50")}>
+                  <Link href={`/heute?language=${language}`}>Heute lernen</Link>
+                </Button>
+              </CardContent>
+            </Card>
+          )}
+
           <Card>
             <CardHeader>
               <CardTitle>Karteikasten</CardTitle>

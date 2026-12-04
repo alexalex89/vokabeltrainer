@@ -176,6 +176,8 @@ model LatinLexeme {
 /// Antwort im Formentrainer (ALE-99). skillKey ist eine stabile Code-Konstante (lib/latin/tasks.ts), taskType
 /// "identify" | "build" | "chain", features z. B. { "key": "dat.pl", "answer": "…" }. Zählt zur Lernserie.
 /// Satzaufgaben (ALE-103): skillKey "satz.*", taskType "sentence-<Übung>", vocabId null, features { "words": […], "answer": … }.
+/// Einordnen (ALE-104): taskType "sort", vocabId null, features { "items": [{ "vocabId", "form", "cell" }] } (cell null = keine Form).
+/// Form → Lernform (ALE-104): taskType "lemma", vocabId = Wort der Form, features { "form", "candidates", "lemma", "meaning" }.
 model GrammarAttempt {
   id        String   @id @default(cuid())
   userId    String

@@ -35,6 +35,33 @@ describe("StatsView", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it("ALE-104: lists the skills per mode with box, right/wrong and due date, as a list (no table)", async () => {
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(
+        json(
+          stats({
+            skills: [
+              { skillKey: "subst.dat", label: "Dativ (Sg. und Pl.)", mode: "erkennen", box: 3, correct: 5, wrong: 1, due: false, dueDay: "2026-12-01" },
+              { skillKey: "subst.dat", label: "Dativ (Sg. und Pl.)", mode: "bilden", box: 1, correct: 0, wrong: 2, due: true, dueDay: "2026-11-29" },
+            ],
+          }),
+        ),
+      ),
+    );
+    render(<StatsView />);
+    const list = await screen.findByTestId("skill-list");
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByTestId("skill-subst.dat-erkennen")).toHaveTextContent("Erkennen · Fach 3 · 5 richtig / 1 falsch · fällig ab 01.12.");
+    expect(screen.getByTestId("skill-subst.dat-bilden")).toHaveTextContent("Bilden · Fach 1 · 0 richtig / 2 falsch · fällig");
+    expect(list.closest("table")).toBeNull();
+  });
+
+  it("ALE-104: no skill card without skill progress", async () => {
+    render(<StatsView />);
+    expect(await screen.findByTestId("streak-current")).toBeInTheDocument();
+    expect(screen.queryByText("Grammatik: Fertigkeiten")).not.toBeInTheDocument();
+  });
+
   it("shows streak, accuracy (dash without answers), day labels and the lesson table", async () => {
     render(<StatsView />);
     expect(await screen.findByTestId("streak-current")).toHaveTextContent("3 Tage");

@@ -319,3 +319,87 @@ describe("PracticeSession", () => {
     });
   });
 });
+
+describe("PracticeSession: Heute-Mix (ALE-104)", () => {
+  const fetchMock = vi.fn();
+  const word = { vocabId: "g1", term: "puella", meanings: ["Mädchen"] };
+  const identify = { id: "1", type: "identify", vocabId: "g1", skillKey: "subst.nom-akk", word, form: "puellam", key: "akk.sg", chips: ["nom.sg", "akk.sg"] };
+  const grammarResult = { correct: true, expected: ["akk.sg"], solution: "„puellam“ ist Akk. Sg.", diagnosis: null, table: [] };
+  function serve(vocab: unknown[], grammar: unknown[] | "error") {
+    fetchMock.mockImplementation((url: string) => {
+      if (url.startsWith("/api/practice?")) return Promise.resolve(json({ cards: vocab }));
+      if (url === "/api/grammar/due") return Promise.resolve(grammar === "error" ? new Response("{}", { status: 500 }) : json({ tasks: grammar }));
+      if (url === "/api/grammar/answer") return Promise.resolve(json(grammarResult));
+      return Promise.resolve(json(etResult));
+    });
+  }
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("mixes the due grammar between the due cards and counts every answer", async () => {
+    serve([cards[1], { ...cards[1], id: "v3" }], [identify]);
+    render(<PracticeSession language="latein" mode="leitner" today />);
+    expect(await screen.findByTestId("prompt")).toHaveTextContent("et");
+    expect(screen.getByText("Heute")).toBeInTheDocument();
+    expect(screen.getByText(/1 \/ 3/)).toBeInTheDocument();
+    expect(new Set(fetchMock.mock.calls.map((c) => c[0]))).toEqual(new Set(["/api/grammar/due", "/api/practice?language=latein&mode=leitner"]));
+
+    fireEvent.change(screen.getByLabelText("Bedeutung (Deutsch)"), { target: { value: "und" } });
+    fireEvent.click(screen.getByText("Prüfen"));
+    fireEvent.click(await screen.findByText("Weiter"));
+
+    // Grammatik mitten in der Runde
+    expect(await screen.findByTestId("grammar-prompt")).toHaveTextContent("puellam");
+    fireEvent.click(screen.getByRole("button", { name: "Akk. Sg." }));
+    fireEvent.click(screen.getByRole("button", { name: "Prüfen" }));
+    expect(await screen.findByTestId("grammar-feedback")).toHaveTextContent("Richtig!");
+    const body = JSON.parse(fetchMock.mock.calls.find((c) => c[0] === "/api/grammar/answer")![1].body);
+    expect(body).toEqual({ vocabId: "g1", taskType: "identify", skillKey: "subst.nom-akk", key: "akk.sg", answer: ["akk.sg"] });
+    fireEvent.click(screen.getByRole("button", { name: "Weiter" }));
+
+    expect(await screen.findByTestId("prompt")).toHaveTextContent("et");
+    fireEvent.change(screen.getByLabelText("Bedeutung (Deutsch)"), { target: { value: "und" } });
+    fireEvent.click(screen.getByText("Prüfen"));
+    fireEvent.click(await screen.findByText("Weiter"));
+    expect(await screen.findByText("Fertig! 3 von 3 richtig.")).toBeInTheDocument();
+  });
+
+  it("a grammar task can come first; without due cards the round is only grammar", async () => {
+    serve([], [identify]);
+    render(<PracticeSession language="latein" mode="leitner" today />);
+    expect(await screen.findByTestId("grammar-prompt")).toHaveTextContent("puellam");
+  });
+
+  it("without unlocked or due grammar it is a pure vocab mix", async () => {
+    serve([cards[1]], []);
+    render(<PracticeSession language="latein" mode="leitner" today />);
+    expect(await screen.findByTestId("prompt")).toHaveTextContent("et");
+    expect(screen.getByText(/1 \/ 1/)).toBeInTheDocument();
+    expect(screen.queryByTestId("grammar-load-failed")).not.toBeInTheDocument();
+  });
+
+  it("a failing grammar request does not block the vocabs", async () => {
+    serve([cards[1]], "error");
+    render(<PracticeSession language="latein" mode="leitner" today />);
+    expect(await screen.findByTestId("prompt")).toHaveTextContent("et");
+    expect(screen.getByTestId("grammar-load-failed")).toBeInTheDocument();
+  });
+
+  it("Heute in another subject: title Heute, no grammar", async () => {
+    serve([cards[1]], [identify]);
+    render(<PracticeSession language="englisch" mode="leitner" today />);
+    expect(await screen.findByTestId("prompt")).toHaveTextContent("et");
+    expect(screen.getByText("Heute")).toBeInTheDocument();
+    expect(fetchMock.mock.calls.map((c) => c[0])).not.toContain("/api/grammar/due");
+  });
+
+  it("outside the Heute-Mix no grammar is loaded", async () => {
+    serve([cards[1]], [identify]);
+    render(<PracticeSession language="latein" mode="leitner" />);
+    expect(await screen.findByTestId("prompt")).toHaveTextContent("et");
+    expect(fetchMock.mock.calls.map((c) => c[0])).not.toContain("/api/grammar/due");
+  });
+});
