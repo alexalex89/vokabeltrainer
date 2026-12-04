@@ -16,6 +16,7 @@ model Textbook {
   layoutHint String   @default("")
   createdAt  DateTime @default(now())
   lessons    Lesson[]
+  texts      LatinText[]
 }
 
 model Lesson {
@@ -220,4 +221,23 @@ model GrammarProgress {
   lastWrongAt  DateTime?
 
   @@id([userId, skillKey, mode])
+}
+
+/// KI-Lateintext zum Übersetzen (ALE-105). lessonIds: Json-Array der gewählten Lektionen (Grammatik und Fußnoten),
+/// sentences: Json-Array `{ words: [{ form, wordId, key, role, clause, punct }] }` (lib/latin/texts.ts). status "draft" | "released".
+/// Geprüft wird beim Speichern und bei jeder Auslieferung neu gegen den aktuellen Stand des Buchs.
+model LatinText {
+  id          String   @id @default(cuid())
+  textbookId  String
+  textbook    Textbook @relation(fields: [textbookId], references: [id], onDelete: Cascade)
+  title       String
+  lessonIds   Json     @default("[]")
+  sentences   Json     @default("[]")
+  translation String   @default("")
+  status      String   @default("draft")
+  model       String   @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([textbookId])
 }

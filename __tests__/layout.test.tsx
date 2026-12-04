@@ -77,11 +77,13 @@ describe("RootLayout design (ALE-89)", () => {
 });
 
 describe("NavLinks", () => {
-  it("shows four entries with a short label for the admin area", () => {
+  it("shows five entries with a short label for the admin area; the name only from sm on (ALE-105)", () => {
     pathname.current = "/";
     render(<NavLinks canManage />);
     const links = screen.getAllByRole("link");
-    expect(links.map((l) => l.getAttribute("href"))).toEqual(["/", "/", "/statistik", "/admin"]);
+    expect(links.map((l) => l.getAttribute("href"))).toEqual(["/", "/", "/statistik", "/admin", "/texte"]);
+    expect(links[0].className).toContain("hidden sm:inline-flex");
+    for (const l of links) expect(l.className).toContain("min-h-11");
     expect(screen.getByRole("link", { name: "Vokabeln verwalten" })).toHaveTextContent("Verwalten");
   });
 
@@ -90,6 +92,8 @@ describe("NavLinks", () => {
     render(<NavLinks />);
     expect(screen.getAllByRole("link").map((l) => l.getAttribute("href"))).toEqual(["/", "/", "/statistik"]);
     expect(screen.queryByRole("link", { name: "Vokabeln verwalten" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Texte" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("link")[0].className).not.toContain("hidden");
   });
 
   it("marks the current section", () => {
@@ -109,8 +113,13 @@ describe("NavLinks", () => {
     expect(screen.getByRole("link", { name: "Lernen" })).toHaveAttribute("aria-current", "page");
     second.unmount();
     pathname.current = "/admin/lektion/l1";
-    render(<NavLinks canManage />);
+    const third = render(<NavLinks canManage />);
     expect(screen.getByRole("link", { name: "Vokabeln verwalten" })).toHaveAttribute("aria-current", "page");
+    third.unmount();
+    pathname.current = "/texte";
+    render(<NavLinks canManage />);
+    expect(screen.getByRole("link", { name: "Texte" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Lernen" })).not.toHaveAttribute("aria-current");
   });
 });
 
