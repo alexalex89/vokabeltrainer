@@ -272,6 +272,12 @@ describe("FormTable", () => {
     expect(rows[3]).toHaveTextContent(/^Akk\.puellampuellas$/);
   });
 
+  it("ALE-106: without a nominative row the genitive placeholder still comes first", () => {
+    render(<FormTable rows={formTable(puella, new Set(["dat.sg", "dat.pl", "akk.sg", "akk.pl"] as const))} />);
+    const rows = within(screen.getByTestId("form-table")).getAllByRole("row").slice(1);
+    expect(rows.map((r) => r.querySelector("th")?.firstChild?.textContent)).toEqual(["Gen.", "Dat.", "Akk."]);
+  });
+
   it("ALE-106: verb tables have no genitive placeholder", () => {
     const voc: Lexeme = { vocabId: "v3", paradigm: "conj-a", stem: "voc", lemma: "vocare", flags: [] };
     render(<FormTable rows={formTable(voc)} />);
