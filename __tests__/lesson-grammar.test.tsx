@@ -109,13 +109,14 @@ describe("LessonGrammar", () => {
     // neue Zeilen: Text „neu“, nicht nur Farbe; Tabelle selbst nicht neu
     expect(within(a).getByRole("heading")).toHaveTextContent(/^a-Deklination$/);
     const rows = within(a).getAllByRole("row").slice(1);
-    expect(rows.map((r) => r.textContent)).toEqual(["Nom.amic-aamic-ae", "Dat.neuamic-aeamic-is"]);
-    expect(rows.map((r) => r.hasAttribute("data-new"))).toEqual([false, true]);
+    // ALE-106: Gen. als leerer Platzhalter zwischen Nom. und Dat.
+    expect(rows.map((r) => r.textContent)).toEqual(["Nom.amic-aamic-ae", "Gen.kommt später", "Dat.neuamic-aeamic-is"]);
+    expect(rows.map((r) => r.hasAttribute("data-new"))).toEqual([false, false, true]);
     // ganze Tabelle neu; victor ohne sichtbare Endung, also ohne Trennstrich
     expect(within(kons).getByRole("heading")).toHaveTextContent("konsonantische Deklinationneu");
     expect(within(kons).getAllByRole("row")[1]).toHaveTextContent(/^Nom\.neuvictor$/);
     // drei Spalten (Bezeichnung, Sg., Pl.)
-    expect(within(a).getAllByRole("row").map((r) => r.children.length)).toEqual([3, 3, 3]);
+    expect(within(a).getAllByRole("row").map((r) => r.children.length)).toEqual([3, 3, 3, 3]);
 
     expect(screen.getAllByTestId("lesson-example").map((e) => within(e).getByRole("heading").textContent)).toEqual(["puella"]);
     expect(screen.getByTestId("form-table")).toHaveTextContent("puellae");

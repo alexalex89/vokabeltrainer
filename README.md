@@ -45,7 +45,8 @@ Fehlerliste, Statistik und Lernserie sowie Foto- und CSV-Import.
   was eine Latein-Lektion gegenüber den Lektionen davor im selben Buch neu einführt – Regeln und „Jetzt üben“
   zu den passenden Themen; ganz oben führen „Deklination (Nomen)“ und „Konjugation (Verben)“
   (`&tabellen=deklination|konjugation`) zu den Mustertabellen mit markierten neuen Zeilen und bis zu drei
-  Wörtern der Lektion mit Formentabelle, je Art getrennt. Überall nur freigeschaltete Grammatik, auch in der API.
+  Wörtern der Lektion mit Formentabelle, je Art getrennt. Überall nur freigeschaltete Grammatik, auch in der API. Nomen-Tabellen stehen in der Reihenfolge Nom., Gen.,
+  Dat., Akk.; der Genitiv ist eine leere Zeile, bis er in einer späteren Lektion dazukommt.
 - **Lernserie:** aufeinanderfolgende Tage mit mindestens einer Antwort (Vokabeln oder Formentrainer), über alle Sprachen. Wer heute
   noch nicht geübt hat, behält die Serie bis gestern; ein ausgelassener Tag beendet sie. Die
   Startseite zeigt die aktuelle Serie, die Statistik zusätzlich die längste.
