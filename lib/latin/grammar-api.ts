@@ -397,6 +397,8 @@ export function lookupWord(entries: readonly TaskEntry[], unlocked: Unlocked, vo
 }
 
 export interface LessonExample extends LookupWord {
+  /** ALE-106: Nomen (Deklination) oder Verb (Konjugation). */
+  kind: "noun" | "verb";
   table: TableRow[];
 }
 
@@ -420,7 +422,12 @@ function pickExamples(entries: readonly TaskEntry[], news: LessonNews, unlocked:
   });
   const firstOfParadigm = candidates.filter((e, i) => candidates.findIndex((c) => c.lexeme.paradigm === e.lexeme.paradigm) === i);
   const picked = [...new Set([...firstOfParadigm, ...candidates])].slice(0, MAX_EXAMPLES);
-  return picked.map(({ lexeme, word }) => ({ ...word, paradigm: PARADIGM_LABELS[lexeme.paradigm], table: formTable(lexeme, featuresFor(lexeme, unlocked)) }));
+  return picked.map(({ lexeme, word }) => ({
+    ...word,
+    paradigm: PARADIGM_LABELS[lexeme.paradigm],
+    kind: isVerbParadigm(lexeme.paradigm) ? "verb" : "noun",
+    table: formTable(lexeme, featuresFor(lexeme, unlocked)),
+  }));
 }
 
 /** Themen, die mindestens eine neue Zeile abfragen und für den Lernenden frei sind („Jetzt üben“). */

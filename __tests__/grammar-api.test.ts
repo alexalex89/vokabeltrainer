@@ -628,7 +628,16 @@ describe("ALE-102: GET /api/grammar/lesson (Grammatik einer Lektion)", () => {
     // ambulare: Verben gesperrt, also kein Beispiel
     expect(ids(body.examples)).toEqual(["v1"]);
     expect(body.examples[0].table.map((r: { key: string }) => r.key)).toEqual(["nom.sg", "akk.sg", "dat.sg", "nom.pl", "akk.pl", "dat.pl"]);
+    // ALE-106: Art für „Deklination (Nomen)“ / „Konjugation (Verben)“
+    expect(body.examples[0].kind).toBe("noun");
     expect(body.topics).toEqual(["dativ"]);
+  });
+
+  it("ALE-106: a verb lesson marks its example as a verb", async () => {
+    lessonsWith(["subst.nom-akk", "subst.dekl-a"], ["verb.praesens", "verb.konj-a"]);
+    mockPrisma.vocab.findMany.mockResolvedValue([puella, ambulare]);
+    const body = await json("l2");
+    expect(body.examples.map((e: { term: string; kind: string }) => [e.term, e.kind])).toEqual([[ambulare.term, "verb"]]);
   });
 
   it("verbs earlier, then a dative lesson: no verb table, no verb example, no verb topic", async () => {
