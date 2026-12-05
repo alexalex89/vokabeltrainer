@@ -187,6 +187,13 @@ describe("GrammarTrainer", () => {
     expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual(["Nom. Sg.", "Nom. Pl.", "Akk. Sg.", "Akk. Pl."]);
   });
 
+  it("ALE-106: chips follow Nom., Dat., Akk. (no genitive chip)", async () => {
+    serve([{ ...identify, key: "dat.sg", chips: ["nom.sg", "akk.sg", "dat.sg", "nom.pl", "akk.pl", "dat.pl"] }]);
+    render(<GrammarTrainer topic="dativ" />);
+    const group = await screen.findByRole("group", { name: "Bestimmungen" });
+    expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual(["Nom. Sg.", "Nom. Pl.", "Dat. Sg.", "Dat. Pl.", "Akk. Sg.", "Akk. Pl."]);
+  });
+
   it("ALE-100: explains a locked topic", async () => {
     fetchMock.mockImplementation(async () => json({ tasks: [], locked: true }));
     render(<GrammarTrainer topic="dativ" />);
@@ -247,9 +254,36 @@ describe("FormTable", () => {
   it("ALE-100: only unlocked rows (no dative row before the dative)", () => {
     render(<FormTable rows={formTable(puella, new Set(["nom.sg", "nom.pl", "akk.sg", "akk.pl"] as const))} />);
     const table = screen.getByTestId("form-table");
-    expect(within(table).getAllByRole("row")).toHaveLength(3); // Kopf + Nom. + Akk.
+    // Kopf + Nom. + Gen. (Platzhalter, ALE-106) + Akk.
+    expect(within(table).getAllByRole("row").map((r) => r.querySelector("th")?.firstChild?.textContent)).toEqual([undefined, "Nom.", "Gen.", "Akk."]);
     expect(table).not.toHaveTextContent("Dat.");
     expect(table).not.toHaveTextContent("puellis");
+  });
+
+  it("ALE-106: noun order Nom., Gen. (empty placeholder), Dat., Akk.; verbs without placeholder", () => {
+    render(<FormTable rows={formTable(puella)} />);
+    const table = screen.getByTestId("form-table");
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows.map((r) => r.querySelector("th")?.firstChild?.textContent)).toEqual(["Nom.", "Gen.", "Dat.", "Akk."]);
+    const gen = rows[1];
+    expect(gen).toHaveAttribute("data-placeholder");
+    expect([...gen.querySelectorAll("td")].map((td) => td.textContent)).toEqual(["", ""]);
+    expect(rows[2]).toHaveTextContent(/^Dat\.puellaepuellis$/);
+    expect(rows[3]).toHaveTextContent(/^Akk\.puellampuellas$/);
+  });
+
+  it("ALE-106: without a nominative row the genitive placeholder still comes first", () => {
+    render(<FormTable rows={formTable(puella, new Set(["dat.sg", "dat.pl", "akk.sg", "akk.pl"] as const))} />);
+    const rows = within(screen.getByTestId("form-table")).getAllByRole("row").slice(1);
+    expect(rows.map((r) => r.querySelector("th")?.firstChild?.textContent)).toEqual(["Gen.", "Dat.", "Akk."]);
+  });
+
+  it("ALE-106: verb tables have no genitive placeholder", () => {
+    const voc: Lexeme = { vocabId: "v3", paradigm: "conj-a", stem: "voc", lemma: "vocare", flags: [] };
+    render(<FormTable rows={formTable(voc)} />);
+    const table = screen.getByTestId("form-table");
+    expect(table).not.toHaveTextContent("Gen.");
+    expect(table.querySelector("[data-placeholder]")).toBeNull();
   });
 });
 
@@ -466,6 +500,14 @@ describe("ALE-104: Einordnen und Form → Lernform", () => {
     expect(screen.getByTestId("grammar-feedback")).toHaveTextContent("saepe: keine Form");
     fireEvent.click(screen.getByRole("button", { name: "Weiter" }));
     expect(await screen.findByTestId("grammar-score")).toHaveTextContent("1 von 1");
+  });
+
+  it("ALE-106: the sort grid lists nouns as Nom., Dat., Akk. (no genitive field)", async () => {
+    serve([{ ...sort, skillKey: "subst.dat", cells: ["nom.sg", "akk.sg", "dat.sg", "nom.pl", "akk.pl", "dat.pl"], items: [{ vocabId: "v1", form: "puellae" }] }]);
+    render(<GrammarTrainer topic="dativ" />);
+    const grid = await screen.findByTestId("sort-grid");
+    const labels = [...grid.children].filter((c) => c.classList.contains("contents")).map((r) => r.firstElementChild?.textContent);
+    expect(labels).toEqual(["Nom.", "Dat.", "Akk."]);
   });
 
   it("sort: a wrong placement is shown with the right fields", async () => {
