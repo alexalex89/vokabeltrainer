@@ -85,7 +85,7 @@ export function LessonGrammar({ lessonId, tables }: { lessonId: string; tables?:
         <p className="text-sm text-muted-foreground break-words">{data.lesson.textbookName} · was diese Lektion neu einführt</p>
       </div>
       {kinds.length > 0 && (
-        <nav aria-label="Tabellen" className="grid gap-2 sm:grid-cols-2">
+        <nav aria-label="Tabellen" className={kinds.length > 1 ? "grid gap-2 sm:grid-cols-2" : "grid gap-2"}>
           {kinds.map((k) => (
             <Button key={k} asChild variant="secondary" className="h-11 w-full md:h-9">
               <Link href={lessonHref(lessonId, k)}>{KIND_LABELS[k]}</Link>
